@@ -40,3 +40,4 @@ Thumbs.db
 .nexguard/
 flows.jsonl
 features.jsonl
+findings.jsonl

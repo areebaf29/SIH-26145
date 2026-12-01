@@ -271,3 +271,42 @@ def test_feature_export_reads_scoped_flows_and_reproduces_the_same_output(pg, so
     assert original["fingerprint"] == moved["fingerprint"]
     assert original["features"]["flow_records"] == moved["features"]["flow_records"] == 1
     assert moved["window_end"] == "2026-12-02T03:10:00Z"
+
+
+def test_rule_finding_from_persisted_lab_traffic(pg, sources, tmp_path):
+    _, _, (token, _, flow) = sources
+    start = datetime(2026, 12, 2, 3, 0, tzinfo=UTC)
+    measured = [
+        flow | {
+            "event_id": str(uuid4()),
+            "observed_at": (start + timedelta(seconds=index)).isoformat(),
+            "data": flow["data"] | {"destination_ip": f"198.51.100.{index}"},
+        }
+        for index in range(1, 33)
+    ]
+    benign = flow | {"observed_at": (start + timedelta(minutes=5)).isoformat()}
+    with TestClient(create_app()) as client:
+        response = client.post(PASSIVE, headers=_headers(token), json={"events": measured + [benign]})
+        assert response.status_code == 204
+
+    exported = subprocess.run([
+        sys.executable, "-m", "nexguard.feature_export", "--origin", "pcap_replay",
+        "--organization-id", flow["organization_id"], "--site-id", flow["site_id"],
+        "--source-id", flow["source_id"], "--start", start.isoformat(),
+        "--end", (start + timedelta(minutes=10)).isoformat(),
+    ], capture_output=True, text=True, timeout=15)
+    assert exported.returncode == 0, exported.stderr
+    path = tmp_path / "features.jsonl"
+    path.write_text(exported.stdout, encoding="utf-8")
+
+    evaluated = subprocess.run([
+        sys.executable, "-m", "nexguard.rules_cli", str(path),
+    ], capture_output=True, text=True, timeout=15)
+    assert evaluated.returncode == 0, evaluated.stderr
+    assert json.loads(evaluated.stderr) == {"status": "completed", "feature_windows": 2, "findings": 1}
+    finding = json.loads(evaluated.stdout)
+    assert finding["rule_id"] == "destination_fanout"
+    assert finding["measurement"]["observed"] == 32
+    assert finding["evidence"]["source_id"] == flow["source_id"]
+    assert finding["evidence"]["origin"] == "pcap_replay"
+    assert finding["evidence"]["window_start"] == "2026-12-02T03:00:00Z"

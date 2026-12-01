@@ -1,6 +1,6 @@
 # NexGuard AI architecture
 
-NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, a Linux passive sensor, an optional endpoint agent, authenticated PostgreSQL ingestion, and read-only network feature extraction. Detection is a later phase.
+NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, a Linux passive sensor, an optional endpoint agent, authenticated PostgreSQL ingestion, read-only network feature extraction, and on-demand rule evaluation.
 
 ## Trust boundaries
 
@@ -61,6 +61,12 @@ Flow addresses follow the observed packet direction. The passive sensor conventi
 - The enclave exporter reads one organization, site, source, and origin over an aligned UTC interval. A PostgreSQL index serves this ordered read. The exporter streams the result and holds one feature window at a time, with a fixed limit on the number of input records.
 - Windows group directional records by observed source IP. The aggregate exposes counts and scope for later rules and model training. Fingerprints hash a versioned descriptor that excludes literal IP addresses, scopes, and timestamps. This allows equal descriptors across IP changes while keeping observed addresses available for analyst context. The hash represents a pattern and provides no proof of identity.
 - Phase 5 writes JSON Lines on demand and does not add a new API surface. Keep network feature exports and PostgreSQL access inside the enclave. See the [feature runbook](FEATURES.md) for window semantics and output interpretation.
+
+## Phase 6 rule-based findings
+
+- The enclave evaluates rule policies over exported feature windows. A window must use the policy's aligned duration. Inputs are bounded and invalid counts or scope metadata produce a command error.
+- Rules compare distinct destinations, destination ports, and observed source byte totals against inclusive thresholds. Each JSONL finding includes the applied threshold, measured value, versioned rule ID, and a content digest of the feature record. Findings preserve organization, site, source, origin, and window timestamps. Reviewable labels leave incident confirmation to analysts.
+- Evaluation is reproducible and uses local feature files or stdin. Findings remain in an operator-managed export. Continuous execution, finding storage, and analyst workflows belong to later phases.
 
 ## Planned service boundaries
 

@@ -52,3 +52,11 @@
 - **Architectural decisions** — Keep feature exports inside the monitoring enclave. Group by observed source address for analysis, while excluding literal IP addresses, scope IDs, and timestamps from the versioned fingerprint descriptor. Reuse the existing PostgreSQL store and add no runtime dependency.
 - **Limitations** — Tests used synthetic flow fixtures. Equal fingerprints identify equal summaries under the same descriptor version and window length, while device attribution and field performance require additional evidence. Features are generated on demand and carry no detection decisions.
 - **Next steps** — Review Phase 5. Phase 6 will use the feature windows for explainable rule-based findings. Dataset selection and model evaluation remain Phase 7.
+
+## Phase 6 · Rule-based findings · Implemented and verified locally
+
+- **Completed work** — Added an enclave-local rule engine and JSONL command for distinct destinations, distinct destination ports, and observed byte volume. Each finding records the applied threshold, measurement, source scope, result classification, and a reproducible digest of the underlying feature. Documented optional lab policy settings and the verification steps.
+- **Verification** — On Linux Python 3.12.14 with a disposable PostgreSQL 17 database, `uv run --locked --extra agent pytest` returned 63 passed and one skipped. The skip was the privileged live sensor test. Tests verified exact rule boundaries, benign empty output, repeatable finding IDs, invalid-input handling, and the ingestion-to-feature-to-finding path. The installed console command also reported its options successfully.
+- **Architectural decisions** — Evaluate only approved exported metadata inside the enclave. Keep rules and policies versioned, require the selected aligned window duration, and retain the source feature reference with every finding. Use `needs_review` for matches.
+- **Limitations** — Positive and benign rule cases used synthetic telemetry and no transmitted test packets. Real detection coverage and false-positive rates remain unmeasured. This implementation runs on demand and exports findings to a file.
+- **Next steps** — Review Phase 6. Phase 7 begins with choosing and documenting representative datasets, then defining evaluation splits and recording the first model baseline.
