@@ -21,7 +21,7 @@
 
 ## Current status
 
-NexGuard provides a local API liveness check, versioned telemetry validation, offline Ethernet PCAP replay, and a Linux passive capture command. Ingestion, persistence, detection, evidence processing, and the SOC dashboard are later phases.
+NexGuard provides a local API liveness check, versioned telemetry validation, offline Ethernet PCAP replay, a Linux passive sensor, and an optional Windows/Linux endpoint agent. Ingestion, persistence, detection, evidence processing, and the SOC dashboard are later phases.
 
 [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
@@ -227,7 +227,7 @@ flowchart TD
 
 ```text
 SIH-26145/
-├── src/nexguard/          # API, telemetry contract, and passive sensor
+├── src/nexguard/          # API, telemetry contract, passive sensor, and endpoint agent
 ├── tests/                 # API and contract tests
 ├── docs/                  # Project context, architecture, roadmap, and progress
 ├── dataset/               # Dataset planning
@@ -277,6 +277,29 @@ Run live only on an approved receive interface. Run the installed command from a
 ```
 
 Check `socket_drops`, `frames_skipped`, and `events_emitted` in live health reports. The collector uses the interface as configured by the operator. Any required mirror or receive-interface changes are site administration tasks. A site must verify physical one-way enforcement separately.
+
+## Optional endpoint agent
+
+Run on a lab host where you have permission to collect aggregate CPU, memory, and uptime metrics. Endpoint monitoring uses its own path and stays outside the strict passive SIH sensor topology.
+
+Install the agent extra, then collect two samples. Use a private working directory for the spool. These scope IDs are for lab use. Reuse the same IDs for the same source and assign a fresh source ID to each distinct endpoint.
+
+```sh
+uv sync --locked --extra agent
+uv run --locked --extra agent nexguard-agent --spool endpoint.sqlite --samples 2 --organization-id 20000000-0000-4000-8000-000000000001 --site-id 20000000-0000-4000-8000-000000000002 --source-id 20000000-0000-4000-8000-000000000003
+```
+
+Health JSON appears in the terminal. Inspect the latest locally queued event with:
+
+```sh
+uv run --locked --extra agent python -c "import sqlite3; db=sqlite3.connect('endpoint.sqlite'); row=db.execute('SELECT payload FROM queue ORDER BY sequence DESC LIMIT 1').fetchone(); print(row[0] if row else 'queue empty')"
+```
+
+Omit `--samples` to keep the agent collecting until stopped. It runs independently of the API and the browser. For unattended local operation, run the installed console command from a supervised user process, such as a systemd user service or a Windows Task Scheduler task, with its working directory set to your private state dir. Phase 3 provides the resident process. Service installation and a production enrollment flow remain future work.
+
+By default the samples stay in SQLite. On approved endpoint networks, `--receiver` enables outbound delivery and requires the token in the `NEXGUARD_AGENT_TOKEN` environment variable. Use HTTPS and the platform trust store for non-loopback receivers. The only plain HTTP targets accepted are the literal lab loopback hosts `127.0.0.1` and `::1`. The current API exposes liveness, while Phase 4 will add the telemetry receiver. [Agent delivery contract](docs/ARCHITECTURE.md#phase-3-optional-endpoint-agent)
+
+Run tests for both the sensor and agent with `uv run --locked --extra agent pytest`.
 
 ## 📊 Dataset
 

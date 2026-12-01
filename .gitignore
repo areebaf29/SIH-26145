@@ -31,3 +31,7 @@ dataset/raw/
 # OS
 .DS_Store
 Thumbs.db
+
+# Endpoint telemetry spool
+*.sqlite
+*.sqlite-*

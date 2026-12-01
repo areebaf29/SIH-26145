@@ -1,6 +1,6 @@
 # NexGuard AI architecture
 
-NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, and a Linux passive sensor. Ingestion, persistence, and detection are later phases.
+NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, and a Linux passive sensor, and an optional endpoint agent. Shared API ingestion, persistence, and detection are later phases.
 
 ## Trust boundaries
 
@@ -39,6 +39,15 @@ Flow addresses follow the observed packet direction. The passive sensor conventi
 - By default, records aggregate into five-second UTC windows with up to 4,096 distinct keys buffered. Reaching the limit flushes the buffer without discarding its counts. Out-of-order timestamps can split a window into multiple summaries. `observed_at` is the earliest observation in a summary. Replay uses capture time, rounded down to microseconds, and live mode uses receive time at the process. The byte total sums IP-layer lengths and excludes Ethernet headers, tags, and padding.
 - Standard output carries metadata only. Periodic live health reports on stderr contain cumulative frame, skip, event, capacity flush, and Linux socket packet/drop counts. Socket drops measure losses at this socket and cannot account for loss before the socket, including mirror-port or NIC loss. Replay has no live loss metrics.
 - Live stops cleanly on SIGINT, SIGTERM, or a configured time limit and flushes remaining records. Output is synchronous and has no durable queue. Slow downstream consumers can cause socket drops, and a process crash can lose the in-memory window.
+
+## Phase 3 optional endpoint agent
+
+- The agent runs unprivileged and collects aggregate CPU percentage, memory percentage, and uptime from the local Windows or Linux OS. It samples every five seconds by default and never queries process lists, security logs, or network packets. The first sample follows a CPU measurement interval.
+- Every sample is a version-1 `endpoint_metrics` event with a UTC timestamp and UUID. The SQLite spool is scoped to the configured organization, site, and source. It records the receiver URL on first use and prevents later rerouting of the same spool. Use one agent per spool and protect the state directory with host OS permissions.
+- Spooling usually precedes immediate delivery when due. A full queue preserves its existing rows and counts newer skipped samples. Health reports on stderr expose queue depth, oldest queued age, full-queue skips, and acknowledgements. The queue survives process restart, while health counters are per process.
+- Outbound delivery is optional and uses `POST` with `{"events": [...]}` and a bearer token supplied via the environment. HTTPS uses certificate verification and the platform trust store. Literal loopback HTTP is available for lab tests. Redirects and environment proxies are disabled. The agent opens no listener.
+- HTTP 200 or 204 acknowledges the whole batch after the receiver has persisted it. All other outcomes retain the events for retry, with delays from two to sixty seconds. Delivery is at least once. Phase 4 must authenticate the token, bind the source scope, and make event IDs idempotent. A synchronous request can delay the next sample if the receiver is slow. The client sets a three-second socket timeout.
+- The shipped API still exposes liveness only by default. Phase 3 verifies the transport against an isolated loopback fixture. Managed credential issuance, OS service packaging, and source-side export arrangements for protected environments are future work.
 
 ## Planned service boundaries
 

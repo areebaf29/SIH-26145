@@ -10,7 +10,11 @@ dependencies = [
     "uvicorn>=0.34,<1",
 ]
 
+[project.optional-dependencies]
+agent = ["psutil>=7,<9"]
+
 [project.scripts]
+nexguard-agent = "nexguard.agent.cli:main"
 nexguard-sensor = "nexguard.sensor.cli:main"
 
 [dependency-groups]

@@ -28,3 +28,11 @@
 - **Architectural decisions** — Keep collection independent of the API. Emit metadata to stdout and diagnostics to stderr. Use one explicitly bound receive-side interface and expose kernel socket drop counts in live mode.
 - **Limitations** — The live lab check used loopback. No authorized site capture, VMware receive interface, or physical one-way hardware was available. Loss before the packet socket and sustained performance at site traffic rates remain unverified.
 - **Next steps** — Validate on an authorized receive-side lab interface before acceptance for strict SIH monitoring. Phase 3 remains pending review and approval.
+
+## Phase 3 · Optional endpoint agent · Implemented and verified locally
+
+- **Completed work** — Added an optional Windows and Linux agent for CPU, memory, and uptime metrics. The resident process stores versioned events in a bounded SQLite spool, reports health, and can deliver to an explicitly configured receiver. Phases 1–2 were fast-forwarded to `main` with approval.
+- **Verification** — On Linux Python 3.12.14, `uv sync --locked --extra agent` succeeded and `uv run --locked --extra agent pytest` returned 40 passed and one skipped. The skipped test is the privileged passive-capture smoke test. Agent tests covered actual OS metrics, bounded queues, forced-stop recovery, scope and receiver binding, HTTP 503 retry, acknowledgement, and redirect rejection against local fixtures. Windows verification is configured in GitHub Actions.
+- **Architectural decisions** — Keep the agent process and outbound transport separate from the passive sensor. Use operator-provisioned scope and tokens, retain event IDs across retries, and require HTTPS outside an explicitly configured literal loopback lab endpoint.
+- **Limitations** — The production receiver and enrollment are pending. Tests of the delivery path used a loopback fixture. Managed credential rotation, OS service installers, richer telemetry, and physical one-way acceptance remain outside this phase.
+- **Next steps** — Review Phase 3. Phase 4 will add an authenticated, idempotent endpoint receiver and a separate passive ingestion path to durable backend storage.
