@@ -21,7 +21,7 @@
 
 ## Current status
 
-NexGuard provides a local API liveness check, versioned telemetry validation, offline Ethernet PCAP replay, a Linux passive sensor, and an optional Windows/Linux endpoint agent. Ingestion, persistence, detection, evidence processing, and the SOC dashboard are later phases.
+NexGuard provides a local API liveness check, versioned telemetry validation, offline Ethernet PCAP replay, a Linux passive sensor, an optional Windows/Linux endpoint agent, and authenticated PostgreSQL ingestion. Detection, evidence processing, and the SOC dashboard are later phases.
 
 [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
@@ -297,9 +297,13 @@ uv run --locked --extra agent python -c "import sqlite3; db=sqlite3.connect('end
 
 Omit `--samples` to keep the agent collecting until stopped. It runs independently of the API and the browser. For unattended local operation, run the installed console command from a supervised user process, such as a systemd user service or a Windows Task Scheduler task, with its working directory set to your private state dir. Phase 3 provides the resident process. Service installation and a production enrollment flow remain future work.
 
-By default the samples stay in SQLite. On approved endpoint networks, `--receiver` enables outbound delivery and requires the token in the `NEXGUARD_AGENT_TOKEN` environment variable. Use HTTPS and the platform trust store for non-loopback receivers. The only plain HTTP targets accepted are the literal lab loopback hosts `127.0.0.1` and `::1`. The current API exposes liveness, while Phase 4 will add the telemetry receiver. [Agent delivery contract](docs/ARCHITECTURE.md#phase-3-optional-endpoint-agent)
+By default the samples stay in SQLite. On approved endpoint networks, `--receiver` enables outbound delivery and requires the token in the `NEXGUARD_AGENT_TOKEN` environment variable. Use HTTPS and the platform trust store for non-loopback receivers. The only plain HTTP targets accepted are the literal lab loopback hosts `127.0.0.1` and `::1`. The endpoint receiver becomes available when PostgreSQL and source credentials are configured. [Agent delivery contract](docs/ARCHITECTURE.md#phase-3-optional-endpoint-agent)
 
 Run tests for both the sensor and agent with `uv run --locked --extra agent pytest`.
+
+## Telemetry ingestion
+
+Use the [Phase 4 lab runbook](docs/INGESTION.md) to start PostgreSQL, run migrations, provision source-scoped tokens, and send events from the endpoint agent and the passive flow uploader. A default API process without ingestion settings still serves `/healthz`.
 
 ## 📊 Dataset
 

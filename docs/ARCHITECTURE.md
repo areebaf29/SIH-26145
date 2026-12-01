@@ -1,6 +1,6 @@
 # NexGuard AI architecture
 
-NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, and a Linux passive sensor, and an optional endpoint agent. Shared API ingestion, persistence, and detection are later phases.
+NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, and a Linux passive sensor, an optional endpoint agent, and authenticated PostgreSQL ingestion. Detection is a later phase.
 
 ## Trust boundaries
 
@@ -22,7 +22,7 @@ Analyst access
 
 ## Phase 1 telemetry contract
 
-`src/nexguard/events.py` defines the version `"1"` JSON envelope. Every observation carries a producer-assigned event UUID, organization UUID, site UUID, source UUID, and an offset-aware timestamp normalized to UTC. Producers must preserve event IDs on retry. Phase 4 ingestion will authenticate producers, bind their identities to allowed scope, assign receive time, and handle idempotent persistence. Envelope labels describe provenance and carry no authorization on their own.
+`src/nexguard/events.py` defines the version `"1"` JSON envelope. Every observation carries a producer-assigned event UUID, organization UUID, site UUID, source UUID, and an offset-aware timestamp normalized to UTC. Producers must preserve event IDs on retry. Ingestion authenticates producers, binds their identities to allowed scope and origin, assigns receive time, and persists events idempotently. Envelope labels describe provenance and carry no authorization on their own.
 
 | Event type | Allowed origins | Data |
 | --- | --- | --- |
@@ -46,12 +46,19 @@ Flow addresses follow the observed packet direction. The passive sensor conventi
 - Every sample is a version-1 `endpoint_metrics` event with a UTC timestamp and UUID. The SQLite spool is scoped to the configured organization, site, and source. It records the receiver URL on first use and prevents later rerouting of the same spool. Use one agent per spool and protect the state directory with host OS permissions.
 - Spooling usually precedes immediate delivery when due. A full queue preserves its existing rows and counts newer skipped samples. Health reports on stderr expose queue depth, oldest queued age, full-queue skips, and acknowledgements. The queue survives process restart, while health counters are per process.
 - Outbound delivery is optional and uses `POST` with `{"events": [...]}` and a bearer token supplied via the environment. HTTPS uses certificate verification and the platform trust store. Literal loopback HTTP is available for lab tests. Redirects and environment proxies are disabled. The agent opens no listener.
-- HTTP 200 or 204 acknowledges the whole batch after the receiver has persisted it. All other outcomes retain the events for retry, with delays from two to sixty seconds. Delivery is at least once. Phase 4 must authenticate the token, bind the source scope, and make event IDs idempotent. A synchronous request can delay the next sample if the receiver is slow. The client sets a three-second socket timeout.
-- The shipped API still exposes liveness only by default. Phase 3 verifies the transport against an isolated loopback fixture. Managed credential issuance, OS service packaging, and source-side export arrangements for protected environments are future work.
+- HTTP 200 or 204 acknowledges the whole batch after the receiver has persisted it. All other outcomes retain the events for retry, with delays from two to sixty seconds. Delivery is at least once. The Phase 4 receiver authenticates the token, binds the source scope, and makes event IDs idempotent. A synchronous request can delay the next sample if the receiver is slow. The client sets a three-second socket timeout.
+- The API exposes liveness by default. Configured deployments expose the authenticated receiver. Managed credential issuance, OS service packaging, and source-side export arrangements for protected environments remain future work.
+
+## Phase 4 authenticated ingestion
+
+- `POST /v1/telemetry/endpoint` accepts endpoint metrics. `POST /v1/telemetry/passive` accepts live sensor or replay flow events. Use the passive uploader with a completed JSONL file on the receive side only. The endpoint path belongs to the approved endpoint network.
+- Each source credential holds a SHA-256 digest of a high-entropy bearer token and authorizes one organization, site, source, and origin. Use distinct credentials for live capture and replay. The operator provisions and rotates the server registry, and the API reads it at startup. It checks all records before writing and does not echo raw payloads in validation errors.
+- Each JSON request is bounded to 200 events and 256 KiB. A PostgreSQL transaction accepts the whole batch or rolls it back. The primary key is organization, site, source, and event UUID. Repeating an identical event returns HTTP 204 without adding a row or rewriting its receive time. Reusing an ID with different contents returns HTTP 409. Temporary database failures return HTTP 503 so the producers can retain or resend events.
+- The database stores indexed scope and timestamps plus the validated event as JSONB. PostgreSQL assigns `received_at` and keeps it separate from the producer's `observed_at`. Alembic owns schema migrations. Phase 4 provides producer write authorization. Analyst reads and database row-level tenant security remain future work.
 
 ## Planned service boundaries
 
-- Start with a modular Python service and separate collector entry points. Phase 4 adds PostgreSQL and Alembic migrations. Carry organization, site, and source into storage and authorization policies.
+- Keep the modular Python service and separate collector entry points. Carry organization, site, and source through downstream reads and authorization policies.
 - Separate normalization, feature extraction, and detection in code. Start with deterministic rules and add locally running models once features are reproducible and evaluation data is available. Label observations and anomalies distinctly from analyst-confirmed incidents. Require reviewed model promotion and rollback.
 - Build analyst views from persisted findings. Correlation should record the events and reasons behind each grouping. Evidence services should hash stable artifacts, sign manifests, and verify them independently. Evaluate external digest anchoring only when justified by the deployment.
 - Add a durable broker, deeper analytics storage, and high availability when volume, recovery needs, or multiple consumers justify them. Assess queue depth, observed loss, event-to-alert delay, and failure recovery during the pilot.

@@ -1,0 +1,230 @@
+"""Verify PostgreSQL commits and the real producer paths against the enclave API."""
+
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from hashlib import sha256
+from threading import Thread
+from time import monotonic, sleep
+from uuid import uuid4
+
+import pytest
+import uvicorn
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from nexguard.api import create_app
+from nexguard.database import database_engine, postgres_url, telemetry
+from nexguard.ingestion import MAX_BATCH_BYTES, MAX_BATCH_EVENTS
+
+ENDPOINT = "/v1/telemetry/endpoint"
+PASSIVE = "/v1/telemetry/passive"
+
+
+@pytest.fixture(scope="module")
+def pg():
+    value = os.environ.get("NEXGUARD_TEST_DATABASE_URL")
+    if not value:
+        pytest.skip("set NEXGUARD_TEST_DATABASE_URL to a disposable PostgreSQL database")
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("NEXGUARD_DATABASE_URL", value)
+        config = Config("alembic.ini")
+        command.upgrade(config, "head")
+        command.check(config)
+    engine = database_engine(postgres_url(value))
+    try:
+        yield value, engine
+    finally:
+        engine.dispose()
+
+
+def _event(scope, origin):
+    endpoint = origin == "endpoint_agent"
+    return {
+        **scope,
+        "schema_version": "1",
+        "event_id": str(uuid4()),
+        "event_type": "endpoint_metrics" if endpoint else "network_flow",
+        "origin": origin,
+        "observed_at": datetime.now(UTC).isoformat(),
+        "data": (
+            {"cpu_percent": 11, "memory_percent": 42, "uptime_seconds": 60}
+            if endpoint else
+            {"source_ip": "192.0.2.10", "destination_ip": "192.0.2.11",
+             "ip_protocol": 6, "source_port": 12345, "destination_port": 443,
+             "packet_count": 1, "byte_count": 40}
+        ),
+    }
+
+
+def _credential(origin):
+    scope = {name: str(uuid4()) for name in ("organization_id", "site_id", "source_id")}
+    token = secrets.token_urlsafe(32)
+    config = {**scope, "origin": origin, "token_sha256": sha256(token.encode()).hexdigest()}
+    return token, config, _event(scope, origin)
+
+
+@pytest.fixture
+def sources(pg, tmp_path, monkeypatch):
+    endpoint = _credential("endpoint_agent")
+    second = _credential("endpoint_agent")
+    passive = _credential("pcap_replay")
+    path = tmp_path / "credentials.json"
+    path.write_text(json.dumps([endpoint[1], second[1], passive[1]]), encoding="utf-8")
+    monkeypatch.setenv("NEXGUARD_DATABASE_URL", pg[0])
+    monkeypatch.setenv("NEXGUARD_INGEST_CREDENTIALS_FILE", str(path))
+    return endpoint, second, passive
+
+
+def _headers(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _records(engine, event):
+    with engine.connect() as connection:
+        statement = select(telemetry).where(
+            telemetry.c.organization_id == event["organization_id"],
+            telemetry.c.site_id == event["site_id"],
+            telemetry.c.source_id == event["source_id"],
+        )
+        return connection.execute(statement).mappings().all()
+
+
+def test_rejects_unauthorized_scope_route_origin_and_invalid_bodies(pg, sources):
+    (token, _, event), _, (passive_token, _, flow) = sources
+    with TestClient(create_app()) as client:
+        assert client.post(ENDPOINT, json={"events": [event]}).status_code == 401
+        assert client.post(ENDPOINT, headers=_headers("invalid"), json={"events": [event]}).status_code == 401
+        assert client.post(PASSIVE, headers=_headers(token), json={"events": [flow]}).status_code == 403
+        assert client.post(ENDPOINT, headers=_headers(token), json={
+            "events": [event, event | {"site_id": str(uuid4())}],
+        }).status_code == 403
+        assert client.post(PASSIVE, headers=_headers(passive_token), json={
+            "events": [flow | {"origin": "passive_sensor"}],
+        }).status_code == 403
+        assert client.post(ENDPOINT, headers=_headers(token), content=b"{}").status_code == 415
+        json_headers = _headers(token) | {"Content-Type": "application/json"}
+        assert client.post(ENDPOINT, headers=json_headers, content=b"x" * (MAX_BATCH_BYTES + 1)).status_code == 413
+        assert client.post(ENDPOINT, headers=json_headers, content=b"}").status_code == 422
+        assert client.post(ENDPOINT, headers=_headers(token), json={"events": []}).status_code == 422
+        assert client.post(ENDPOINT, headers=_headers(token), json={
+            "events": [event] * (MAX_BATCH_EVENTS + 1),
+        }).status_code == 422
+
+    assert not _records(pg[1], event)
+    assert not _records(pg[1], flow)
+
+
+def test_persists_after_restart_and_rolls_back_conflicting_batch(pg, sources):
+    (token, _, event), (other_token, _, other_event), _ = sources
+    with TestClient(create_app()) as client:
+        assert client.post(ENDPOINT, headers=_headers(token), json={"events": [event, event]}).status_code == 204
+
+    original, = _records(pg[1], event)
+    with TestClient(create_app()) as restarted:
+        assert restarted.post(ENDPOINT, headers=_headers(token), json={"events": [event]}).status_code == 204
+        changed = event | {"data": event["data"] | {"cpu_percent": 12}}
+        response = restarted.post(ENDPOINT, headers=_headers(token), json={
+            "events": [event | {"event_id": str(uuid4())}, changed],
+        })
+        assert response.status_code == 409
+        assert restarted.post(ENDPOINT, headers=_headers(other_token), json={
+            "events": [other_event | {"event_id": event["event_id"]}],
+        }).status_code == 204
+
+    persisted, = _records(pg[1], event)
+    assert persisted == original
+    assert persisted["payload"]["observed_at"].endswith("Z")
+    assert persisted["received_at"].tzinfo is not None
+    assert len(_records(pg[1], other_event)) == 1
+
+
+def test_concurrent_overlapping_retries_are_idempotent(pg, sources):
+    (token, _, event), _, _ = sources
+    another = event | {"event_id": str(uuid4())}
+
+    with TestClient(create_app()) as client, ThreadPoolExecutor(max_workers=2) as executor:
+        def send(events):
+            return client.post(ENDPOINT, headers=_headers(token), json={"events": events}).status_code
+
+        first = executor.submit(send, [event, another])
+        second = executor.submit(send, [another, event])
+        assert (first.result(timeout=15), second.result(timeout=15)) == (204, 204)
+
+    assert len(_records(pg[1], event)) == 2
+
+
+def test_database_refusal_returns_retryable_status(pg, sources, monkeypatch):
+    (token, _, event), _, _ = sources
+    with socket.socket() as unused_port:
+        unused_port.bind(("127.0.0.1", 0))
+        unavailable = postgres_url(pg[0]).set(host="127.0.0.1", port=unused_port.getsockname()[1])
+        monkeypatch.setenv("NEXGUARD_DATABASE_URL", unavailable.render_as_string(hide_password=False))
+        with TestClient(create_app()) as client:
+            response = client.post(ENDPOINT, headers=_headers(token), json={"events": [event]})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "telemetry storage unavailable"}
+
+
+@contextmanager
+def _live_api():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(create_app(), log_level="warning"))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = monotonic() + 5
+            while not server.started and thread.is_alive() and monotonic() < deadline:
+                sleep(0.02)
+            assert server.started
+            yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+            assert not thread.is_alive()
+
+
+def _run_producer(module, options, token_env, token):
+    result = subprocess.run(
+        [sys.executable, "-m", module, *options],
+        env=os.environ | {token_env: token}, capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    return result
+
+
+def test_real_agent_and_passive_uploader_store_events(pg, sources, tmp_path):
+    pytest.importorskip("psutil")
+    (endpoint_token, _, event), _, (passive_token, _, flow) = sources
+    flows = tmp_path / "capture.jsonl"
+    flows.write_text(json.dumps(flow) + "\n", encoding="utf-8")
+    with _live_api() as api:
+        for _ in range(2):
+            uploaded = _run_producer("nexguard.sensor.upload", [
+                str(flows), "--receiver", api + PASSIVE,
+            ], "NEXGUARD_PASSIVE_TOKEN", passive_token)
+            assert json.loads(uploaded.stdout)["acknowledged_events"] == 1
+
+        report = _run_producer("nexguard.agent.cli", [
+            "--spool", str(tmp_path / "agent.sqlite"), "--receiver", api + ENDPOINT,
+            "--samples", "1", "--interval", "1", "--organization-id", event["organization_id"],
+            "--site-id", event["site_id"], "--source-id", event["source_id"],
+        ], "NEXGUARD_AGENT_TOKEN", endpoint_token)
+        health = json.loads(report.stderr.splitlines()[-1])
+        assert health["acknowledged"] == 1
+        assert health["queued"] == 0
+
+    saved_flow, = _records(pg[1], flow)
+    saved_sample, = _records(pg[1], event)
+    assert saved_flow["origin"] == "pcap_replay"
+    assert saved_sample["origin"] == "endpoint_agent"
+    assert saved_sample["payload"]["data"]["uptime_seconds"] >= 0

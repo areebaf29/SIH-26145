@@ -2,6 +2,7 @@
 
 import argparse
 import re
+from collections.abc import Iterable
 from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -32,7 +33,7 @@ def receiver_url(value: str) -> str:
 
 def validate_token(token: str) -> str:
     if not 1 <= len(token) <= 4096 or not _TOKEN.fullmatch(token):
-        raise ValueError("set NEXGUARD_AGENT_TOKEN to a valid bearer token")
+        raise ValueError("provide a valid bearer token")
     return token
 
 
@@ -47,8 +48,8 @@ class Delivery:
         self._token = validate_token(token)
         self._opener = build_opener(ProxyHandler({}), _NoRedirect())
 
-    def post(self, batch: list[tuple[str, str]]) -> int | None:
-        body = ('{"events":[' + ",".join(payload for _, payload in batch) + "]}").encode()
+    def post(self, events: Iterable[str]) -> int | None:
+        body = ('{"events":[' + ",".join(events) + "]}").encode()
         request = Request(
             self._url,
             data=body,

@@ -36,3 +36,11 @@
 - **Architectural decisions** — Keep the agent process and outbound transport separate from the passive sensor. Use operator-provisioned scope and tokens, retain event IDs across retries, and require HTTPS outside an explicitly configured literal loopback lab endpoint.
 - **Limitations** — The production receiver and enrollment are pending. Tests of the delivery path used a loopback fixture. Managed credential rotation, OS service installers, richer telemetry, and physical one-way acceptance remain outside this phase.
 - **Next steps** — Review Phase 3. Phase 4 will add an authenticated, idempotent endpoint receiver and a separate passive ingestion path to durable backend storage.
+
+## Phase 4 · Authenticated ingestion and PostgreSQL · Implemented and verified locally
+
+- **Completed work** — Fast-forwarded verified Phase 3 to `main` with approval. Added authenticated endpoint and passive ingestion routes, a completed-flow JSONL uploader, a source-scoped credential registry, and PostgreSQL storage with an Alembic migration. Added the lab ingestion runbook and an isolated PostgreSQL CI job.
+- **Verification** — PostgreSQL 17 ran in a disposable container. `alembic upgrade head` succeeded and `alembic check` reported no missing migration operations. On Linux Python 3.12.14, the full suite with PostgreSQL enabled returned 47 passed and one skipped. The local environment skipped the privileged live sensor test. Tests verified both real producer commands over loopback, safe retry after API restart, concurrent duplicate requests, scope and origin rejection, whole-batch rollback, and HTTP 503 on database refusal.
+- **Architectural decisions** — Keep endpoint and passive credentials and routes distinct. Authorize writes by organization, site, source, and event origin. Rely on PostgreSQL's scoped primary key and transactional commits for ingestion idempotency.
+- **Limitations** — Source credentials are operator-provisioned and loaded at API startup. The lab uses loopback; production TLS, remote site deployment, managed credential issuance, and analyst access remain future work. The passive uploader forwards completed files from the receive side; a persistent live spool and transport are outside this phase.
+- **Next steps** — Review Phase 4. Phase 5 will define reproducible feature windows and behavioural fingerprints over the stored events.

@@ -14,8 +14,8 @@ from uuid import UUID, uuid4
 
 import psutil
 
-from nexguard.agent.delivery import Delivery, receiver_url
 from nexguard.agent.spool import Scope, Spool
+from nexguard.delivery import Delivery, receiver_url
 from nexguard.events import EndpointMetrics, EndpointMetricsEvent
 
 
@@ -125,7 +125,7 @@ def _run(args: argparse.Namespace, scope: Scope, spool: Spool, delivery: Deliver
                 if not batch:
                     deliver_at = sample_at
                 else:
-                    status = delivery.post(batch)
+                    status = delivery.post(payload for _, payload in batch)
                     if status in (200, 204):
                         spool.acknowledge(batch)
                         sent += len(batch)
@@ -151,7 +151,12 @@ def _run(args: argparse.Namespace, scope: Scope, spool: Spool, delivery: Deliver
 def main() -> int:
     args = _parser().parse_args()
     try:
-        delivery = Delivery(args.receiver, os.environ.get("NEXGUARD_AGENT_TOKEN", "")) if args.receiver else None
+        delivery = None
+        if args.receiver:
+            try:
+                delivery = Delivery(args.receiver, os.environ.get("NEXGUARD_AGENT_TOKEN", ""))
+            except ValueError:
+                raise ValueError("set NEXGUARD_AGENT_TOKEN to a valid bearer token") from None
         scope = (args.organization_id, args.site_id, args.source_id)
         with Spool.open(args.spool, scope=scope, limit=args.max_events, receiver=args.receiver) as spool:
             _run(args, scope, spool, delivery)

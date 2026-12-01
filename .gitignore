@@ -35,3 +35,7 @@ Thumbs.db
 # Endpoint telemetry spool
 *.sqlite
 *.sqlite-*
+
+# Local ingestion state and captures from the runbook
+.nexguard/
+flows.jsonl
