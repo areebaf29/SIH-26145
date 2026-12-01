@@ -1,6 +1,6 @@
 # NexGuard AI architecture
 
-NexGuard AI is a defensive monitoring system for SIH26145. Phase 1 implements a versioned telemetry contract and a loopback development API with a liveness check. Collection, ingestion, persistence, and detection start in later phases.
+NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, and a Linux passive sensor. Ingestion, persistence, and detection are later phases.
 
 ## Trust boundaries
 
@@ -16,7 +16,7 @@ Analyst access
 ```
 
 - A traffic mirror selects and copies traffic. Site-accepted hardware or a verified receive-only optical design enforces direction. In the strict mode, the enclave has no path to send traffic, control commands, or updates into protected IT/OT. Verify physical isolation and system interfaces at the site, including management, shared infrastructure, and failover paths.
-- The passive collector observes authorized metadata. Keep probing, decryption, and packet injection outside its design. Treat receive-side parsing as an untrusted-input boundary. Capture interface setup and service privileges belong to Phase 2.
+- The passive collector observes authorized metadata. Keep probing, decryption, and packet injection outside its design. Treat receive-side parsing as an untrusted-input boundary. Linux live capture requires scoped `CAP_NET_RAW` and a site-configured receive interface.
 - The optional endpoint service has its own enrollment, buffering, health, and authenticated intake. For endpoints inside a protected zone, keep management on the source side and pass approved telemetry through the one-way export. Enclave services cannot manage those endpoints.
 - A future PCAP upload feature runs in an isolated worker with bounded resources, tenant-scoped artifacts, and retention limits. Replay events carry separate provenance and stay distinguishable from live traffic.
 
@@ -29,7 +29,16 @@ Analyst access
 | `network_flow` | `passive_sensor`, `pcap_replay` | Observed IPv4 or IPv6 source and destination, IP protocol number, optional transport ports, packet count, and byte count. Addresses use JSON strings. |
 | `endpoint_metrics` | `endpoint_agent` | CPU and memory percentages and uptime in whole seconds. |
 
-Flow addresses follow the observed packet direction. Capture window and byte-counting conventions need to be defined when Phase 2 implements the producer. The contract accepts a narrow set of metadata fields and rejects unknown fields, invalid values, and timestamps with no explicit timezone. Network payload bytes are outside this contract.
+Flow addresses follow the observed packet direction. The passive sensor conventions below define how it summarizes frames. The contract accepts a narrow set of metadata fields and rejects unknown fields, invalid values, and timestamps with no explicit timezone. Network payload bytes are outside this contract.
+
+## Phase 2 passive sensor
+
+- Live capture opens one Linux packet socket on the explicitly selected interface, ignores locally outgoing frames, and reads a bounded header snapshot. The process has no packet send or interface reconfiguration path. The physical link and host topology enforce strict site isolation.
+- Replay accepts classic Ethernet PCAP with microsecond or nanosecond timestamps. The sensor streams records from an immutable capture and derives repeatable event IDs from the capture digest, scope, aggregation settings, and output order. Live event IDs are independently generated.
+- Directional keys contain source and destination addresses, IP protocol, and available TCP or UDP ports. Supported inputs include IPv4, IPv6, and Ethernet frames with up to two VLAN tags. Ports are unavailable for fragmented traffic and may be unavailable from a short snapshot. VLAN IDs are outside the v1 event key, so use separate source scopes for feeds with overlapping traffic identities.
+- By default, records aggregate into five-second UTC windows with up to 4,096 distinct keys buffered. Reaching the limit flushes the buffer without discarding its counts. Out-of-order timestamps can split a window into multiple summaries. `observed_at` is the earliest observation in a summary. Replay uses capture time, rounded down to microseconds, and live mode uses receive time at the process. The byte total sums IP-layer lengths and excludes Ethernet headers, tags, and padding.
+- Standard output carries metadata only. Periodic live health reports on stderr contain cumulative frame, skip, event, capacity flush, and Linux socket packet/drop counts. Socket drops measure losses at this socket and cannot account for loss before the socket, including mirror-port or NIC loss. Replay has no live loss metrics.
+- Live stops cleanly on SIGINT, SIGTERM, or a configured time limit and flushes remaining records. Output is synchronous and has no durable queue. Slow downstream consumers can cause socket drops, and a process crash can lose the in-memory window.
 
 ## Planned service boundaries
 

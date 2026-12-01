@@ -21,7 +21,7 @@
 
 ## Current status
 
-Phase 1 provides a local API liveness check and versioned telemetry validation. Live collection, detection, evidence processing, and the SOC dashboard are planned. The design sections below describe those targets.
+NexGuard provides a local API liveness check, versioned telemetry validation, offline Ethernet PCAP replay, and a Linux passive capture command. Ingestion, persistence, detection, evidence processing, and the SOC dashboard are later phases.
 
 [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
@@ -227,7 +227,7 @@ flowchart TD
 
 ```text
 SIH-26145/
-├── src/nexguard/          # API, settings, and telemetry contract
+├── src/nexguard/          # API, telemetry contract, and passive sensor
 ├── tests/                 # API and contract tests
 ├── docs/                  # Project context, architecture, roadmap, and progress
 ├── dataset/               # Dataset planning
@@ -257,6 +257,26 @@ curl http://127.0.0.1:8100/healthz
 Expected response is `{"status":"ok"}`. For local API documentation, set `NEXGUARD_ENABLE_API_DOCS=true` in the server process environment and visit `/docs`.
 
 ---
+
+## Passive sensor
+
+Install with `uv sync --locked`. The sensor streams schema-v1 flow events as JSON Lines on stdout and writes health reports to stderr. It can run independently of the API.
+
+Replay an authorized classic Ethernet PCAP. Replace the file path and scope IDs with your own. These example UUIDs are for the lab.
+
+```sh
+uv run --locked nexguard-sensor replay authorized.pcap --organization-id 10000000-0000-4000-8000-000000000001 --site-id 10000000-0000-4000-8000-000000000002 --source-id 10000000-0000-4000-8000-000000000003 > flows.jsonl
+```
+
+A healthy run ends with a `completed` report. Check the exit code before using the output because malformed input can stop a replay after earlier batches have been written. PCAPNG and non-Ethernet captures require conversion to classic Ethernet PCAP before use.
+
+Run live only on an approved receive interface. Run the installed command from a dedicated Linux process with scoped `CAP_NET_RAW`. The example collects for a minute. Omitting `--duration-seconds` runs until stopped.
+
+```sh
+.venv/bin/nexguard-sensor live --interface RECEIVE_INTERFACE --duration-seconds 60 --organization-id 10000000-0000-4000-8000-000000000001 --site-id 10000000-0000-4000-8000-000000000002 --source-id 10000000-0000-4000-8000-000000000003 > flows.jsonl
+```
+
+Check `socket_drops`, `frames_skipped`, and `events_emitted` in live health reports. The collector uses the interface as configured by the operator. Any required mirror or receive-interface changes are site administration tasks. A site must verify physical one-way enforcement separately.
 
 ## 📊 Dataset
 

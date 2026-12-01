@@ -20,3 +20,11 @@
 - **Architectural decisions** — Start with a modular monolith and typed event envelopes. Passive observation, PCAP replay, and endpoint events have explicit origins. Require organization, site, and source identifiers while reserving identity verification and durable persistence for authenticated ingestion.
 - **Limitations** — The API exposes liveness only by default. It has no telemetry intake, database, sensor, detector, or dashboard. Verification did not include Windows, VMware, or physical one-way equipment.
 - **Next steps** — Review Phase 1 before approving Phase 2. The first Phase 2 check is an authorized offline capture replay through the network event contract, followed by receive-side sensor validation.
+
+## Phase 2 · Passive network sensor · Implementation verified offline
+
+- **Completed work** — Added a streaming classic Ethernet PCAP reader, Linux receive-side packet capture, bounded directional flow windows, and structured health reporting. Both paths emit schema-v1 JSON Lines with distinct origins.
+- **Verification** — On Linux Python 3.12.14, `uv run --locked pytest` passed 30 tests and skipped the privileged live smoke test. Replay tests used clearly synthetic captures and verified IP metadata, counters, timestamp handling, replay IDs, and malformed-input handling. The installed console entry point showed both modes. The local live command returned `Operation not permitted` because this workspace lacks `CAP_NET_RAW`.
+- **Architectural decisions** — Keep collection independent of the API. Emit metadata to stdout and diagnostics to stderr. Use one explicitly bound receive-side interface and expose kernel socket drop counts in live mode.
+- **Limitations** — Hosted CI is configured to verify live stop and restart on an isolated loopback interface. No provided production capture, VMware sensor, or physical one-way hardware was available. Loss before the packet socket and sustained performance at site traffic rates remain unverified.
+- **Next steps** — Validate on an authorized receive-side lab interface before acceptance for strict SIH monitoring. Phase 3 remains pending review and approval.
