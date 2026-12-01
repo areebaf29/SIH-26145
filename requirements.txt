@@ -1,14 +1,1 @@
-# Core data / ML
-numpy
-pandas
-scikit-learn
-
-# Backend
-fastapi
-uvicorn
-
-# Network analysis
-scapy
-
-# Environment
-python-dotenv
+# NexGuard uses pyproject.toml and uv.lock. Install with: uv sync --locked

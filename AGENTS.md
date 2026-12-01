@@ -9,8 +9,6 @@ Read the relevant sections of these repository documents and inspect the current
 - [Roadmap](docs/ROADMAP.md) for phase order and acceptance criteria.
 - [Progress](docs/PROGRESS.md) for completed work, verification, known limitations, and the next approved work.
 
-Architecture and roadmap details are planned for Phase 1. Until those files exist, use the architecture and roadmap sections in the project context and check the progress log for the current status.
-
 Work within the approved phase and review its results before starting the next phase. Preserve the passive SIH26145 monitoring boundary: collect authorized traffic metadata without active probing, payload decryption, or a return path into the protected network. Keep optional endpoint monitoring separate from that boundary. Distinguish lab verification from physical one-way enforcement.
 
 ## After each approved development phase

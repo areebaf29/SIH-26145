@@ -19,6 +19,12 @@
 
 ---
 
+## Current status
+
+Phase 1 provides a local API liveness check and versioned telemetry validation. Live collection, detection, evidence processing, and the SOC dashboard are planned. The design sections below describe those targets.
+
+[Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
 ## 🌐 What is NexGuard?
 
 **NexGuard** is an AI-powered cybersecurity monitoring and threat detection platform designed for **critical infrastructure networks**.
@@ -47,7 +53,7 @@ NexGuard addresses this by combining **one-way traffic observation + an isolated
           │
           │  ONE-WAY TRAFFIC
           ▼
-📡 TRAFFIC MIRROR / DATA DIODE
+📡 PASSIVE COPY → ONE-WAY LINK
           │
           ▼
 🔒 ISOLATED MONITORING ENCLAVE
@@ -141,7 +147,7 @@ NexGuard can target threat classes such as:
 
 ## 🔗 Forensic Integrity
 
-NexGuard uses blockchain as an **integrity and verification layer**.
+The evidence design starts with hashes and signed manifests. A blockchain ledger is an optional anchor if the deployment requires it. The following diagram illustrates that option.
 
 ```text
 🚨 Threat Detected
@@ -221,67 +227,34 @@ flowchart TD
 
 ```text
 SIH-26145/
-├── README.md
-├── LICENSE
-├── .gitignore
-├── requirements.txt
-│
-├── ai-engine/
-│   ├── models/
-│   ├── preprocessing/
-│   ├── feature-engineering/
-│   ├── detection/
-│   └── inference/
-│
-├── backend/
-│   ├── api/
-│   ├── services/
-│   └── database/
-│
-├── frontend/
-│   ├── components/
-│   ├── pages/
-│   └── dashboard/
-│
-├── blockchain/
-│   ├── contracts/
-│   ├── services/
-│   └── verification/
-│
-├── dataset/
-│   └── README.md
-│
-├── deployment/
-├── tests/
-│
-└── docs/
-    ├── architecture/
-    ├── research/
-    ├── references/
-    └── assets/
-        └── architecture.svg
+├── src/nexguard/          # API, settings, and telemetry contract
+├── tests/                 # API and contract tests
+├── docs/                  # Project context, architecture, roadmap, and progress
+├── dataset/               # Dataset planning
+├── .github/workflows/     # CI
+├── pyproject.toml
+└── uv.lock
 ```
 
----
-
 ## 🚀 Getting Started
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Python 3.12.
 
 ```bash
 git clone https://github.com/areebaf29/SIH-26145.git
 cd SIH-26145
-
-python -m venv venv
-
-# Windows
-venv\Scripts\activate
-
-# Linux / macOS
-# source venv/bin/activate
-
-pip install -r requirements.txt
+uv sync --locked
+uv run --locked pytest
+uv run --locked uvicorn nexguard.api:create_app --factory --host 127.0.0.1 --port 8100
 ```
 
-Run the final application using the project entry point configured by the team.
+From a second terminal, check liveness with:
+
+```bash
+curl http://127.0.0.1:8100/healthz
+```
+
+Expected response is `{"status":"ok"}`. For local API documentation, set `NEXGUARD_ENABLE_API_DOCS=true` in the server process environment and visit `/docs`.
 
 ---
 
