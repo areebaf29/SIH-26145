@@ -39,3 +39,4 @@ Thumbs.db
 # Local ingestion state and captures from the runbook
 .nexguard/
 flows.jsonl
+features.jsonl

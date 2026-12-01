@@ -23,6 +23,15 @@ telemetry = Table(
     Column("payload", JSONB, nullable=False),
 )
 Index("ix_telemetry_site_observed_at", telemetry.c.organization_id, telemetry.c.site_id, telemetry.c.observed_at)
+Index(
+    "ix_telemetry_source_origin_observed_at",
+    telemetry.c.organization_id,
+    telemetry.c.site_id,
+    telemetry.c.source_id,
+    telemetry.c.origin,
+    telemetry.c.observed_at,
+    telemetry.c.event_id,
+)
 
 
 def postgres_url(value: str) -> URL:

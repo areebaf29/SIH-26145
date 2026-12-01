@@ -21,7 +21,7 @@
 
 ## Current status
 
-NexGuard provides a local API liveness check, versioned telemetry validation, offline Ethernet PCAP replay, a Linux passive sensor, an optional Windows/Linux endpoint agent, and authenticated PostgreSQL ingestion. Detection, evidence processing, and the SOC dashboard are later phases.
+NexGuard provides a local API liveness check, versioned telemetry validation, offline Ethernet PCAP replay, a Linux passive sensor, an optional Windows/Linux endpoint agent, authenticated PostgreSQL ingestion, and a network feature exporter. Detection, evidence processing, and the SOC dashboard are later phases.
 
 [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
@@ -304,6 +304,10 @@ Run tests for both the sensor and agent with `uv run --locked --extra agent pyte
 ## Telemetry ingestion
 
 Use the [Phase 4 lab runbook](docs/INGESTION.md) to start PostgreSQL, run migrations, provision source-scoped tokens, and send events from the endpoint agent and the passive flow uploader. A default API process without ingestion settings still serves `/healthz`.
+
+## Network features
+
+Use the [Phase 5 feature runbook](docs/FEATURES.md) to export repeatable feature windows and address-independent behavioural fingerprints from stored network flows.
 
 ## 📊 Dataset
 

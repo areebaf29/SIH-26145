@@ -8,7 +8,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from threading import Thread
 from time import monotonic, sleep
@@ -22,7 +22,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from nexguard.api import create_app
-from nexguard.database import database_engine, postgres_url, telemetry
+from nexguard.database import database_engine, postgres_url, store_batch, telemetry
+from nexguard.events import NetworkFlowEvent
 from nexguard.ingestion import MAX_BATCH_BYTES, MAX_BATCH_EVENTS
 
 ENDPOINT = "/v1/telemetry/endpoint"
@@ -228,3 +229,45 @@ def test_real_agent_and_passive_uploader_store_events(pg, sources, tmp_path):
     assert saved_flow["origin"] == "pcap_replay"
     assert saved_sample["origin"] == "endpoint_agent"
     assert saved_sample["payload"]["data"]["uptime_seconds"] >= 0
+
+
+def test_feature_export_reads_scoped_flows_and_reproduces_the_same_output(pg, sources):
+    _, _, (token, _, flow) = sources
+    start = datetime(2026, 12, 2, 3, 0, tzinfo=UTC)
+    end = start + timedelta(minutes=10)
+
+    def sample(at, **changes):
+        return flow | {"event_id": str(uuid4()), "observed_at": at.isoformat()} | changes
+
+    recorded = sample(start)
+    renumbered = sample(start + timedelta(minutes=5), data=flow["data"] | {
+        "source_ip": "198.51.100.21", "destination_ip": "198.51.100.22",
+    })
+    upper_boundary = sample(end)
+    with TestClient(create_app()) as client:
+        response = client.post(PASSIVE, headers=_headers(token), json={
+            "events": [upper_boundary, renumbered, recorded],
+        })
+        assert response.status_code == 204
+
+    other_origin = sample(start + timedelta(seconds=1), origin="passive_sensor")
+    other_scope = sample(start + timedelta(seconds=1), organization_id=str(uuid4()))
+    store_batch(pg[1], [NetworkFlowEvent.model_validate(other_origin)])
+    store_batch(pg[1], [NetworkFlowEvent.model_validate(other_scope)])
+
+    command = [
+        sys.executable, "-m", "nexguard.feature_export", "--origin", "pcap_replay",
+        "--organization-id", flow["organization_id"], "--site-id", flow["site_id"],
+        "--source-id", flow["source_id"], "--start", start.isoformat(), "--end", end.isoformat(),
+    ]
+    first = subprocess.run(command, capture_output=True, text=True, timeout=15)
+    again = subprocess.run(command, capture_output=True, text=True, timeout=15)
+    assert first.returncode == again.returncode == 0, (first.stderr, again.stderr)
+    assert first.stdout == again.stdout
+    assert json.loads(first.stderr) == {"status": "completed", "feature_windows": 2}
+
+    original, moved = map(json.loads, first.stdout.splitlines())
+    assert original["observed_source_ip"] != moved["observed_source_ip"]
+    assert original["fingerprint"] == moved["fingerprint"]
+    assert original["features"]["flow_records"] == moved["features"]["flow_records"] == 1
+    assert moved["window_end"] == "2026-12-02T03:10:00Z"

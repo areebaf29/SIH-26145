@@ -1,6 +1,6 @@
 # NexGuard AI architecture
 
-NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, and a Linux passive sensor, an optional endpoint agent, and authenticated PostgreSQL ingestion. Detection is a later phase.
+NexGuard AI is a defensive monitoring system for SIH26145. The implemented foundation includes a versioned telemetry contract, a loopback API, an offline Ethernet PCAP reader, a Linux passive sensor, an optional endpoint agent, authenticated PostgreSQL ingestion, and read-only network feature extraction. Detection is a later phase.
 
 ## Trust boundaries
 
@@ -55,6 +55,12 @@ Flow addresses follow the observed packet direction. The passive sensor conventi
 - Each source credential holds a SHA-256 digest of a high-entropy bearer token and authorizes one organization, site, source, and origin. Use distinct credentials for live capture and replay. The operator provisions and rotates the server registry, and the API reads it at startup. It checks all records before writing and does not echo raw payloads in validation errors.
 - Each JSON request is bounded to 200 events and 256 KiB. A PostgreSQL transaction accepts the whole batch or rolls it back. The primary key is organization, site, source, and event UUID. Repeating an identical event returns HTTP 204 without adding a row or rewriting its receive time. Reusing an ID with different contents returns HTTP 409. Temporary database failures return HTTP 503 so the producers can retain or resend events.
 - The database stores indexed scope and timestamps plus the validated event as JSONB. PostgreSQL assigns `received_at` and keeps it separate from the producer's `observed_at`. Alembic owns schema migrations. Phase 4 provides producer write authorization. Analyst reads and database row-level tenant security remain future work.
+
+## Phase 5 network features
+
+- The enclave exporter reads one organization, site, source, and origin over an aligned UTC interval. A PostgreSQL index serves this ordered read. The exporter streams the result and holds one feature window at a time, with a fixed limit on the number of input records.
+- Windows group directional records by observed source IP. The aggregate exposes counts and scope for later rules and model training. Fingerprints hash a versioned descriptor that excludes literal IP addresses, scopes, and timestamps. This allows equal descriptors across IP changes while keeping observed addresses available for analyst context. The hash represents a pattern and provides no proof of identity.
+- Phase 5 writes JSON Lines on demand and does not add a new API surface. Keep network feature exports and PostgreSQL access inside the enclave. See the [feature runbook](FEATURES.md) for window semantics and output interpretation.
 
 ## Planned service boundaries
 
