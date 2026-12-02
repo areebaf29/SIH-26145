@@ -60,3 +60,11 @@
 - **Architectural decisions** — Evaluate only approved exported metadata inside the enclave. Keep rules and policies versioned, require the selected aligned window duration, and retain the source feature reference with every finding. Use `needs_review` for matches.
 - **Limitations** — Positive and benign rule cases used synthetic telemetry and no transmitted test packets. Real detection coverage and false-positive rates remain unmeasured. This implementation runs on demand and exports findings to a file.
 - **Next steps** — Review Phase 6. Phase 7 begins with choosing and documenting representative datasets, then defining evaluation splits and recording the first model baseline.
+
+## Phase 7 · Training and behavioural baselining · Started
+
+- **Completed work** — Selected CICIDS2017 for the first temporal experiment and identified CSE-CIC-IDS2018 as a candidate external environment. Documented label alignment, provenance, and split rules. Added a CLI that fits a benign-traffic baseline, calibrates on validation windows, and reports a held-out confusion matrix.
+- **Verification** — On Linux Python 3.12.14, `uv run --locked --extra agent pytest` returned 58 passed and eight skipped. Seven skipped cases require configured PostgreSQL, and one requires privileged live capture. Ran the installed baseline command on synthetic labeled windows and checked its reported threshold and confusion matrix.
+- **Architectural decisions** — Reuse versioned feature windows. Fit the baseline on benign training counts and set the threshold on benign validation scores. Run chronological and site holdouts separately.
+- **Limitations** — Public captures and labels have yet to be joined to NexGuard exports. The synthetic smoke check verifies the implementation and supplies no estimate of detection performance.
+- **Next steps** — Validate the label join, run the temporal evaluation, compare against Phase 6 rules, and qualify an independent site holdout.
