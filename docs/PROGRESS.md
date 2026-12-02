@@ -133,3 +133,12 @@
 - **Architectural decisions** — Keep the single-source dashboard local and read-only. Preserve the distinction between source receipt freshness, shadow flags, and production alerts. Browser and API responses use a configured operator credential and disable caching.
 - **Limitations** — Verification used local PostgreSQL and synthetic stored telemetry. Browser rendering has yet to be checked in this environment. The dashboard supports a configured source and operator credential. Multi-role access, incident workflows, and a production alert feed remain future work.
 - **Next steps** — Review the dashboard with an authorized operator before moving to campaign correlation.
+
+## Phase 10 · Campaign correlation · Lab implementation verified
+
+- **Dashboard review** — Opened the Phase 9 dashboard in Chrome against the synthetic lab fixture. Verified the telemetry chart and receipt table, receipt freshness, detector totals, and the manual refresh timestamp. The fixture used a temporary local test wrapper. The separate PostgreSQL dashboard test still verifies operator authentication and source isolation.
+- **Completed work** — Added an enclave-local campaign report over scoped PostgreSQL telemetry. Phase 6 rule findings with matching behavioural fingerprints and short time gaps are grouped together. Each member preserves the rule finding, original feature digest, and exact contributing event UUIDs.
+- **Verification** — The disposable PostgreSQL suite returned 70 passed and one skipped. The skipped case requires privileged live capture. Synthetic input verified repeatable output, fingerprint grouping across source address changes, separation after a long gap, exact event linkage, and amendment to a new campaign and back to an existing campaign without altering the original report.
+- **Architectural decisions** — Reports are operator-managed JSON revisions. A correction moves a finding while preserving its evidence and records the previous and new campaign, analyst annotation, reason, and UTC timestamp.
+- **Limitations** — Groupings are investigative hypotheses. Real incident coverage, cross-source correlation, authenticated analyst identities, and a dashboard editor have yet to be verified or implemented. This phase applies corrections to local reports only.
+- **Next steps** — Review the Phase 10 report workflow before Phase 11 evidence integrity.

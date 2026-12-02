@@ -440,3 +440,73 @@ def test_dashboard_reads_only_configured_scope_and_shadow(pg, tmp_path, monkeypa
         data = client.get("/api/overview", auth=auth).json()["telemetry"]
         assert data["status"] == "empty" and data["event_count"] == 0
         assert data["recent_events"] == [] and data["last_received"] is None
+
+
+def test_campaign_reports_trace_and_amend_scoped_findings(pg, tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXGUARD_DATABASE_URL", pg[0])
+    _, credentials, template = _credential("pcap_replay")
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    all_ids = []
+    for minute, source_ip in ((0, "192.0.2.10"), (5, "192.0.2.11"), (45, "192.0.2.12")):
+        # Identical independent descriptors across source address changes.
+        batch = [
+            NetworkFlowEvent.model_validate({
+                **template, "event_id": str(uuid4()),
+                "observed_at": start + timedelta(minutes=minute, seconds=1),
+                "data": {
+                    **template["data"], "source_ip": source_ip,
+                    "destination_ip": f"198.51.100.{index + 1}",
+                },
+            })
+            for index in range(32)
+        ]
+        all_ids.append({str(event.event_id) for event in batch})
+        store_batch(pg[1], batch)
+
+    other_source = batch[0].model_copy(update={"source_id": uuid4(), "event_id": uuid4()})
+    store_batch(pg[1], [other_source])
+    args = [
+        sys.executable, "-m", "nexguard.campaigns", "build",
+        "--origin", "pcap_replay", "--start", start.isoformat(),
+        "--end", (start + timedelta(hours=1)).isoformat(),
+    ]
+    for key in ("organization_id", "site_id", "source_id"):
+        args.extend(("--" + key.replace("_", "-"), credentials[key]))
+    built = subprocess.run(args, capture_output=True, text=True, timeout=15, check=True)
+    assert subprocess.run(args, capture_output=True, text=True, timeout=15, check=True).stdout == built.stdout
+    raw = json.loads(built.stdout)
+    first, second = raw["campaigns"]
+    assert [len(campaign["members"]) for campaign in raw["campaigns"]] == [2, 1]
+    before, moving = first["members"]
+    assert before["fingerprint_sha256"] == moving["fingerprint_sha256"]
+    for member, expected in zip([before, moving, second["members"][0]], all_ids, strict=True):
+        assert set(member["event_ids"]) == expected
+
+    report_file = tmp_path / "original.json"
+    report_file.write_text(built.stdout, encoding="utf-8")
+    correction = subprocess.run([
+        sys.executable, "-m", "nexguard.campaigns", "amend", str(report_file),
+        "--finding", moving["finding"]["finding_id"], "--to", "new",
+        "--analyst", "lab operator", "--reason", "independent activity",
+    ], capture_output=True, text=True, timeout=15, check=True)
+    revised = json.loads(correction.stdout)
+    assert len(revised["campaigns"]) == 3
+    assert revised["campaigns"][0]["members"] == [before]
+    assert revised["campaigns"][2]["members"] == [moving]
+    change, = revised["amendments"]
+    assert change["previous_campaign_id"] == first["campaign_id"]
+    assert change["campaign_id"] == revised["campaigns"][2]["campaign_id"]
+    assert change["reason"] == "independent activity"
+    assert report_file.read_text(encoding="utf-8") == built.stdout
+
+    revision_file = tmp_path / "revised.json"
+    revision_file.write_text(correction.stdout, encoding="utf-8")
+    move_back = subprocess.run([
+        sys.executable, "-m", "nexguard.campaigns", "amend", str(revision_file),
+        "--finding", moving["finding"]["finding_id"], "--to", first["campaign_id"],
+        "--analyst", "lab operator", "--reason", "restored original grouping after review",
+    ], capture_output=True, text=True, timeout=15, check=True)
+    restored = json.loads(move_back.stdout)
+    assert restored["campaigns"][0] == first
+    assert restored["campaigns"][2]["members"] == []
+    assert len(restored["amendments"]) == 2

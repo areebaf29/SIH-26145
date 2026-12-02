@@ -19,6 +19,7 @@ agent = ["psutil>=7,<9"]
 [project.scripts]
 nexguard-agent = "nexguard.agent.cli:main"
 nexguard-baseline = "nexguard.baseline:main"
+nexguard-campaigns = "nexguard.campaigns:main"
 nexguard-features = "nexguard.feature_export:main"
 nexguard-rules = "nexguard.rules_cli:main"
 nexguard-sensor = "nexguard.sensor.cli:main"
