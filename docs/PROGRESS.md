@@ -68,3 +68,17 @@
 - **Architectural decisions** — Reuse versioned feature windows. Fit the baseline on benign training counts and set the threshold on benign validation scores. Run chronological and site holdouts separately.
 - **Limitations** — Public captures and labels have yet to be joined to NexGuard exports. The synthetic smoke check verifies the implementation and supplies no estimate of detection performance.
 - **Next steps** — Validate the label join, run the temporal evaluation, compare against Phase 6 rules, and qualify an independent site holdout.
+
+
+### Phase 7 pilot · Fixed baseline vs. Phase 6 rules
+
+- Fitted the baseline on 131 five-minute source summaries from Monday and set its threshold of 85.06371681415929 on 352 later Monday summaries. The median scales were 14 packets, 3,955 IP bytes, one destination IP, and one destination port. Monday's designation as normal activity comes from the publisher. A third Monday block produced 19 flags across 322 benign summaries.
+- Evaluated the unchanged baseline and the default Phase 6 rules on the same 1,227 labeled source summaries from two complete five-minute intervals starting at 13:00 and 13:05 UTC on 2017-07-07. Matched offline flow summaries to minute-resolution labels by bidirectional IPs and ports, protocol, and the plausible interval from the published timestamp and duration. A source summary was positive if it included an unambiguously attack-labeled conversation in either direction. A summary was benign if every contributing flow summary matched only benign labels. Excluded 13 source summaries with unresolved labels. At the flow-summary level, 46,605 matches supported the unshifted clock and 41 were unmatched. The ±4-hour checks yielded zero unambiguous matches.
+
+| Detector | Attack summaries flagged | Attack summaries missed | Benign summaries flagged | False-positive rate | Precision |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed baseline | 3 | 2 | 57 of 1,222 | 4.7% | 5.0% |
+| Phase 6 rules | 4 | 1 | 41 of 1,222 | 3.4% | 8.9% |
+
+- Repeated the calculation with identical results. Ran offline replay with code at `aed956e` and the [CICIDS2017 mirror pinned at `70bac62`](https://huggingface.co/datasets/bvsam/cic-ids-2017/tree/70bac6246d99cf046186a02e1cce6883e2ffe7ea). Used the first 469,762,048 bytes of Monday's capture, Friday capture bytes 4,635,423,603–4,970,967,922, and Friday morning traffic labels. Converted complete Ethernet packet blocks to classic PCAP without changing timestamps. The Friday label parquet SHA-256 is `2c00236b13a69f4b1c222b8f4a89451dc2148cb04a8cd0c45c2a87af51471774`.
+- The rules performed better on this pilot slice. Five positive summaries from one capture leave detection coverage uncertain. Phase 7 remains in progress. Expand the locked evaluation to more time periods and an independent site before drawing conclusions about which detector to use.
