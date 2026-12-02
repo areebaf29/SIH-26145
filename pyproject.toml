@@ -22,6 +22,7 @@ nexguard-baseline = "nexguard.baseline:main"
 nexguard-features = "nexguard.feature_export:main"
 nexguard-rules = "nexguard.rules_cli:main"
 nexguard-sensor = "nexguard.sensor.cli:main"
+nexguard-shadow = "nexguard.shadow:main"
 nexguard-upload-flows = "nexguard.sensor.upload:main"
 
 [dependency-groups]

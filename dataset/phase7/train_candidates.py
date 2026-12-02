@@ -13,25 +13,11 @@ from sklearn.metrics import average_precision_score
 from sklearn.tree import DecisionTreeClassifier
 
 from nexguard.baseline import MEASUREMENTS, load_split
+from nexguard.model_features import FEATURE_NAMES, model_feature_vector
 from nexguard.rules import RulePolicy, evaluate_rules
 
-FEATURES = (
-    "flow_records", "packet_count", "byte_count", "destinations", "destination_ports",
-    "packets_per_flow", "ip_bytes_per_packet", "no_port_share", "tcp_share", "udp_share",
-)
-
-
 def predictors(window):
-    f = window.features
-    flows = max(1, f.flow_records)
-    return np.log1p([
-        f.flow_records, f.packet_count, f.byte_count,
-        f.distinct_destination_ips, f.distinct_destination_ports,
-        f.packet_count / flows, f.byte_count / max(1, f.packet_count),
-        f.flows_without_destination_port / flows,
-        f.protocol_flow_counts.get(6, 0) / flows,
-        f.protocol_flow_counts.get(17, 0) / flows,
-    ])
+    return np.log1p(model_feature_vector(window))
 
 
 def metrics(labels, flagged):
@@ -80,7 +66,7 @@ def export_parameters(name, model, threshold):
         parameters = dict(left=tree.children_left.tolist(), right=tree.children_right.tolist(),
                           features=tree.feature.tolist(), thresholds=tree.threshold.tolist(),
                           positive_probability=tree.value[:, 0, 1].tolist())
-    return dict(version=1, candidate=name, feature_names=FEATURES, transform="log1p",
+    return dict(version=1, candidate=name, feature_names=FEATURE_NAMES, transform="log1p",
                 threshold=threshold, parameters=parameters, scikit_learn=sklearn.__version__)
 
 

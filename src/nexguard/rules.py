@@ -60,6 +60,11 @@ def _digest(value: dict) -> str:
     return sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def feature_digest(window: FeatureWindow) -> str:
+    """Identify the canonical feature record shared by findings and shadow scores."""
+    return _digest(window.model_dump(mode="json"))
+
+
 def _validate_window(feature: FeatureWindow, policy: RulePolicy) -> None:
     width = timedelta(seconds=policy.window_seconds)
     try:
@@ -106,7 +111,7 @@ def evaluate_rules(feature: FeatureWindow, policy: RulePolicy) -> Iterator[RuleF
         if evidence is None:
             evidence = FindingEvidence(
                 feature_version=feature.feature_version,
-                feature_sha256=_digest(feature.model_dump(mode="json")),
+                feature_sha256=feature_digest(feature),
                 organization_id=feature.organization_id,
                 site_id=feature.site_id,
                 source_id=feature.source_id,
