@@ -25,7 +25,7 @@ NexGuard provides a local API liveness check, versioned telemetry validation, of
 
 [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Progress](docs/PROGRESS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-## 🌐 What is NexGuard?
+## 🌐 What is NexGuard??
 
 **NexGuard** is an AI-powered cybersecurity monitoring and threat detection platform designed for **critical infrastructure networks**.
 
