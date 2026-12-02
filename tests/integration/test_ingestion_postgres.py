@@ -167,7 +167,9 @@ def test_database_refusal_returns_retryable_status(pg, sources, monkeypatch):
     (token, _, event), _, _ = sources
     with socket.socket() as unused_port:
         unused_port.bind(("127.0.0.1", 0))
-        unavailable = postgres_url(pg[0]).set(host="127.0.0.1", port=unused_port.getsockname()[1])
+        unavailable = postgres_url(pg[0]).difference_update_query(("host", "port", "hostaddr")).set(
+            host="127.0.0.1", port=unused_port.getsockname()[1],
+        )
         monkeypatch.setenv("NEXGUARD_DATABASE_URL", unavailable.render_as_string(hide_password=False))
         with TestClient(create_app()) as client:
             response = client.post(ENDPOINT, headers=_headers(token), json={"events": [event]})
@@ -310,3 +312,73 @@ def test_rule_finding_from_persisted_lab_traffic(pg, sources, tmp_path):
     assert finding["evidence"]["source_id"] == flow["source_id"]
     assert finding["evidence"]["origin"] == "pcap_replay"
     assert finding["evidence"]["window_start"] == "2026-12-02T03:00:00Z"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="shadow follower uses POSIX directory locking")
+def test_shadow_follower_checkpoint_and_candidate_rollback(pg, tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXGUARD_DATABASE_URL", pg[0])
+    width = timedelta(minutes=5)
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    _, source, payload = _credential("pcap_replay")
+    for offset in (0, 2, 3):
+        record = {
+            **payload, "event_id": str(uuid4()),
+            "observed_at": start + width * offset + timedelta(seconds=1),
+        }
+        store_batch(pg[1], [NetworkFlowEvent.model_validate(record)])
+    baseline = "dataset/phase7/frozen-baseline.json"
+    candidate = "dataset/phase7/candidate-model.json"
+    with open(candidate, "rb") as stream:
+        candidate_hash = sha256(stream.read()).hexdigest()
+
+    output = tmp_path / "shadow"
+
+    def run(bucket_count, *arguments):
+        cmd = [sys.executable, "-m", "nexguard.shadow_follow",
+               "--output", str(output), "--baseline", baseline,
+               "--origin", "pcap_replay", "--start", start.isoformat(),
+               "--until", (start + width * bucket_count).isoformat()]
+        for name in ("organization_id", "site_id", "source_id"):
+            cmd.extend(("--" + name.replace("_", "-"), source[name]))
+        return subprocess.run([*cmd, *arguments], capture_output=True, text=True, timeout=15)
+
+    assert run(1).returncode == 0
+    initial, = sorted(output.glob("*.jsonl"))
+    initial_bytes = initial.read_bytes()
+    wrong = run(3, "--candidate", candidate, "--candidate-sha256", "0" * 64)
+    assert wrong.returncode == 1 and "candidate hash does not match" in wrong.stderr
+    assert sorted(output.glob("*.jsonl")) == [initial]
+
+    with socket.socket() as unused_port, monkeypatch.context() as unavailable_env:
+        unused_port.bind(("127.0.0.1", 0))
+        unavailable = postgres_url(pg[0]).difference_update_query(("host", "port", "hostaddr")).set(
+            host="127.0.0.1", port=unused_port.getsockname()[1],
+        )
+        unavailable_env.setenv("NEXGUARD_DATABASE_URL", unavailable.render_as_string(hide_password=False))
+        failed = run(2)
+    assert failed.returncode == 1 and "PostgreSQL read unavailable" in failed.stderr
+    assert sorted(output.glob("*.jsonl")) == [initial]
+    assert not (output / ".pending").exists()
+
+    activated = run(3, "--candidate", candidate, "--candidate-sha256", candidate_hash)
+    assert activated.returncode == 0, activated.stderr
+    _, empty, scored = sorted(output.glob("*.jsonl"))
+    empty_summary = json.loads(empty.read_text())
+    assert empty_summary["windows"] == 0
+    candidate_bytes = scored.read_bytes()
+    score, summary = map(json.loads, candidate_bytes.splitlines())
+    assert summary["windows"] == 1
+    assert score["artifact_sha256"]["logistic_candidate"] == candidate_hash
+    assert "logistic_candidate" in score["detectors"]
+
+    rolled_back = run(4)
+    assert rolled_back.returncode == 0, rolled_back.stderr
+    *_, final = sorted(output.glob("*.jsonl"))
+    score, summary = map(json.loads, final.read_text().splitlines())
+    assert summary["windows"] == 1
+    assert set(score["detectors"]) == {"frozen_baseline", "phase_6_rules"}
+    assert initial.read_bytes() == initial_bytes
+    assert scored.read_bytes() == candidate_bytes
+    retried = run(4)
+    assert retried.returncode == 0 and not retried.stdout
+    assert not (output / ".pending").exists()

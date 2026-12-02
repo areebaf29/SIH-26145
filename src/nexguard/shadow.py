@@ -4,12 +4,13 @@ import argparse
 import json
 import sys
 from collections import Counter
+from collections.abc import Iterable, Iterator
 from contextlib import nullcontext
 from hashlib import sha256
 from math import exp, fsum, log1p
 from pathlib import Path
 from time import perf_counter_ns
-from typing import Annotated, Literal
+from typing import Annotated, BinaryIO, Literal, TextIO
 
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError, model_validator
 
@@ -77,21 +78,7 @@ def load_artifact(path: Path, schema: type[BaseModel]):
         raise ValueError(f"invalid {schema.__name__} artifact") from None
 
 
-def run(source, baseline, candidate, model_hashes, *, labeled: bool) -> dict:
-    policy = RulePolicy()
-    detectors = {
-        "phase_6_rules": lambda window: [finding.rule_id for finding in evaluate_rules(window, policy)],
-        "frozen_baseline": baseline.score,
-    }
-    thresholds = {"frozen_baseline": baseline.threshold}
-    if candidate is not None:
-        detectors["logistic_candidate"] = candidate.score
-        thresholds["logistic_candidate"] = candidate.threshold
-    counts = {name: Counter() for name in detectors}
-    total_ns = Counter()
-    max_ns = Counter()
-    windows = 0
-
+def read_windows(source: BinaryIO, *, labeled: bool) -> Iterator[tuple[FeatureWindow, bool | None]]:
     line_number = 0
     while line := source.readline(MAX_RECORD_BYTES + 1):
         line_number += 1
@@ -107,14 +94,40 @@ def run(source, baseline, candidate, model_hashes, *, labeled: bool) -> dict:
                 window, actual = FeatureWindow.model_validate_json(line), None
         except ValidationError:
             raise ValueError(f"invalid feature record on line {line_number}") from None
+        yield window, actual
 
+
+def score_windows(
+    rows: Iterable[tuple[FeatureWindow, bool | None]],
+    baseline: FrozenBaseline,
+    candidate: LogisticCandidate | None,
+    model_hashes: dict[str, str],
+    output: TextIO,
+    *,
+    labeled: bool = False,
+) -> dict:
+    policy = RulePolicy()
+    detectors = {
+        "phase_6_rules": lambda window: [finding.rule_id for finding in evaluate_rules(window, policy)],
+        "frozen_baseline": baseline.score,
+    }
+    thresholds = {"frozen_baseline": baseline.threshold}
+    if candidate is not None:
+        detectors["logistic_candidate"] = candidate.score
+        thresholds["logistic_candidate"] = candidate.threshold
+    counts = {name: Counter() for name in detectors}
+    total_ns = Counter()
+    max_ns = Counter()
+    windows = 0
+
+    for window, actual in rows:
         scores = {}
         for name, score_window in detectors.items():
             started = perf_counter_ns()
             try:
                 score = score_window(window)
             except (ValueError, OverflowError):
-                raise ValueError(f"invalid feature values on line {line_number}") from None
+                raise ValueError(f"invalid feature values for window {windows + 1}") from None
             elapsed = perf_counter_ns() - started
             flagged = bool(score) if name == "phase_6_rules" else score > thresholds[name]
             scores[name] = {
@@ -146,7 +159,7 @@ def run(source, baseline, candidate, model_hashes, *, labeled: bool) -> dict:
         }
         if actual is not None:
             record["anomalous"] = actual
-        print(json.dumps(record, allow_nan=False), flush=True)
+        print(json.dumps(record, allow_nan=False), file=output, flush=True)
         windows += 1
 
     return {
@@ -181,7 +194,8 @@ def main() -> int:
             candidate, hashes["logistic_candidate"] = load_artifact(args.candidate, LogisticCandidate)
         source = nullcontext(sys.stdin.buffer) if args.features == "-" else Path(args.features).open("rb")
         with source as stream:
-            summary = run(stream, baseline, candidate, hashes, labeled=args.labeled)
+            summary = score_windows(read_windows(stream, labeled=args.labeled),
+                                    baseline, candidate, hashes, sys.stdout, labeled=args.labeled)
     except (OSError, ValueError) as error:
         print(json.dumps({"status": "error", "message": str(error)}), file=sys.stderr)
         return 1

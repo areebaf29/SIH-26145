@@ -30,3 +30,43 @@ hashes, and decisions. To remove the candidate from a lab run, restart the
 scorer without `--candidate`. Use the same input and baseline hash when
 comparing runs. This initial scorer uses a caller-supplied stream and does not
 automatically poll the store or manage model promotion.
+
+## Follow PostgreSQL under a supervisor
+
+Use the Linux `nexguard-shadow-follow` command to read one authorized source
+scope through a PostgreSQL role with read access. Run it as a supervised local
+process inside the enclave. Choose an aligned UTC start near the backlog you
+intend to process and a private local output directory.
+
+```sh
+uv run --locked nexguard-shadow-follow \
+  --organization-id ORGANIZATION_UUID --site-id SITE_UUID --source-id SOURCE_UUID \
+  --origin passive_sensor --start ALIGNED_RFC3339_START \
+  --settle-seconds 60 --output shadow-state \
+  --baseline dataset/phase7/frozen-baseline.json
+```
+
+The follower waits until each five-minute interval ends plus the settle delay.
+It reads telemetry by observation time, scores the features, and atomically
+commits one timestamp-named JSONL file per interval, including empty intervals.
+The final line in each file holds counters and a read/score/write timing.
+Stdout also reports the elapsed time through the file and directory sync.
+Latency measurements exclude the configured settle delay. Events arriving after
+an interval has been committed require a separate historical run.
+
+Keep the output directory for restart and leave committed files intact. The
+run manifest binds it to the source scope, start, settle delay, and baseline
+hash. The process holds an exclusive local directory lock while it runs.
+SIGTERM lets the current interval finish and interrupts any wait. A read or
+write failure exits so a supervisor can retry the first unpublished interval.
+Use `--until ALIGNED_RFC3339_END` for a finite lab replay.
+
+### Candidate change and rollback
+
+Review the candidate artifact for shadow use and record its SHA-256. Restart
+the process with the same directory and arguments plus
+`--candidate PATH --candidate-sha256 REVIEWED_SHA256`. A hash mismatch prevents
+scoring. The first unpublished interval uses the candidate and records its hash.
+To roll back, restart with both candidate arguments removed. Already committed
+files preserve their original decisions. Candidate decisions are recorded for
+comparison only. The Phase 7 logistic artifact remains unapproved for alerting.
