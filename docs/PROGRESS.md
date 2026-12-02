@@ -82,3 +82,20 @@
 
 - Repeated the calculation with identical results. Ran offline replay with code at `aed956e` and the [CICIDS2017 mirror pinned at `70bac62`](https://huggingface.co/datasets/bvsam/cic-ids-2017/tree/70bac6246d99cf046186a02e1cce6883e2ffe7ea). Used the first 469,762,048 bytes of Monday's capture, Friday capture bytes 4,635,423,603–4,970,967,922, and Friday morning traffic labels. Converted complete Ethernet packet blocks to classic PCAP without changing timestamps. The Friday label parquet SHA-256 is `2c00236b13a69f4b1c222b8f4a89451dc2148cb04a8cd0c45c2a87af51471774`.
 - The rules performed better on this pilot slice. Five positive summaries from one capture leave detection coverage uncertain. Phase 7 remains in progress. Expand the locked evaluation to more time periods and an independent site before drawing conclusions about which detector to use.
+
+
+### Phase 7 pilot · Independent IoT-23 evaluation
+
+- Evaluated the frozen CICIDS2017 baseline and the default Phase 6 rules using four full captures from the Czech Technical University [IoT-23 v2 archive](https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/). Selected scenarios 3-1, 20-1, 34-1, and 42-1 before scoring based on availability of paired PCAP and labels and manageable file sizes. This is an independent lab dataset, with no training or threshold changes.
+- Ran the existing replay sensor offline and used the same five-minute features. Matched TCP and UDP flow summaries to the publisher's Zeek labels by protocol, directional IPs and ports, and timestamp within the labeled connection's lifetime, allowing 10 microseconds for timestamp rounding. Required packet evidence for that direction. An attack-labeled summary contains at least one uniquely malicious contributing flow summary, while a benign summary requires every contributing flow summary to match only benign labels. Ignored partial boundary blocks and excluded 1,158 unresolved summaries. The remaining 6,381 summaries included 2,310 attack-labeled and 4,071 benign.
+
+| Scenario | Attack-labeled summaries | Benign summaries | Baseline catches | Baseline false alarms | Phase 6 catches | Phase 6 false alarms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3-1 | 1,162 | 2,876 | 218 | 0 | 328 | 2 |
+| 20-1 | 573 | 547 | 0 | 0 | 0 | 10 |
+| 34-1 | 572 | 261 | 7 | 0 | 26 | 0 |
+| 42-1 | 3 | 387 | 0 | 1 | 0 | 44 |
+| Total | 2,310 | 4,071 | 225 | 1 | 354 | 56 |
+
+- The fixed baseline had 9.7% recall, 99.6% precision, and a 0.02% false-positive rate. The Phase 6 rules had 15.3% recall, 86.3% precision, and a 1.38% false-positive rate. A repeat run matched the scores, exclusions, replay counts, and input hashes.
+- These are source-window results for four lab captures. Successive windows can cover the same underlying traffic, and all unresolved summaries came from scenario 3-1. Both detectors missed most attack-labeled summaries. Phase 7 remains in progress. Use separate development captures for any model changes and reserve a fresh holdout for the next comparison.
