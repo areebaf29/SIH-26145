@@ -50,3 +50,9 @@ jobs:
           sudo tar -C /root/nx-check -xf /tmp/fixture/nx-rehearsal.tar
           sudo deploy/install /root/nx-check/backup
           sudo env GITHUB_ACTIONS=true python3 tests/deploy/rehearse.py restore /root/nx-check
+      - name: Reboot a restored local KVM guest
+        timeout-minutes: 20
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy qemu-system-x86 qemu-utils cloud-image-utils acl
+          tests/deploy/guest-reboot
