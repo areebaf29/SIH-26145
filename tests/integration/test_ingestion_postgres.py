@@ -581,8 +581,12 @@ def test_campaign_reports_trace_and_amend_scoped_findings(pg, tmp_path, monkeypa
     monkeypatch.setenv("NEXGUARD_DASHBOARD_EVIDENCE_DIRECTORY", str(tmp_path))
     monkeypatch.setenv("NEXGUARD_DASHBOARD_EVIDENCE_PUBLIC_KEY", str(public))
     with TestClient(dashboard_app()) as client:
-        assert client.get("/api/evidence", auth=first_auth).content == bundle.read_bytes()
-        assert client.get("/api/evidence", auth=second_auth).status_code == 503
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for _ in range(8):
+                good = pool.submit(client.get, "/api/evidence", auth=first_auth)
+                misplaced = pool.submit(client.get, "/api/evidence", auth=second_auth)
+                assert good.result().content == bundle.read_bytes()
+                assert misplaced.result().status_code == 503
         assert client.get("/api/evidence", params=other, auth=first_auth).status_code == 403
 
 
@@ -630,6 +634,8 @@ def test_account_scope_and_upload_ownership(pg, tmp_path, monkeypatch):
         assert submit(bytes(1024 * 1024 + 1)).status_code == 413
         capture = struct.pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
         capture += struct.pack("<IIII", 1, 0, 14, 14) + bytes(14)
+        clock = 5000
+        monkeypatch.setattr("nexguard.upload_jobs.monotonic", lambda: clock)
         response = submit(capture)
         assert response.status_code == 201
         result = response.json()
@@ -638,3 +644,123 @@ def test_account_scope_and_upload_ownership(pg, tmp_path, monkeypatch):
         assert client.get(url, auth=upload).json() == result
         assert client.get(url, auth=auth["uploader", 1]).status_code == 404
         assert client.get(url, auth=auth["viewer", 0]).status_code == 403
+        other_upload = auth["uploader", 1]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            def create_job(credentials):
+                response = client.post("/api/upload-jobs", content=capture, headers=headers, auth=credentials)
+                assert response.status_code == 201
+                return "/api/upload-jobs/" + response.json()["job_id"]
+
+            first_job, other_job = pool.map(create_job, (upload, other_upload))
+        for _ in range(31):
+            assert submit(capture).status_code == 201
+        assert client.get(url, auth=upload).status_code == 404
+        assert client.get(first_job, auth=upload).status_code == 200
+        assert client.get(other_job, auth=upload).status_code == 404
+        clock += 3599
+        assert client.get(other_job, auth=other_upload).status_code == 200
+        clock += 1
+        assert client.get(other_job, auth=other_upload).status_code == 404
+        fresh_job = create_job(upload)
+
+    with TestClient(dashboard_app()) as restarted:
+        assert restarted.get(fresh_job, auth=upload).status_code == 404
+        assert restarted.get("/api/overview", auth=auth["viewer", 0]).json()["scope"] == scopes[0]
+        assert restarted.post("/api/upload-jobs", auth=auth["viewer", 0]).status_code == 403
+
+
+def test_two_organization_replay_recovery(pg, tmp_path, monkeypatch):
+    """Exercise two producers concurrently on both sides of a receiver restart."""
+    import struct
+    from nexguard.dashboard import create_app as dashboard_app
+
+    size = 1000
+    # Offline Ethernet, IPv4 and UDP. Each source port yields a distinct flow.
+    prefix = bytes.fromhex("0000000000000000000000000800"
+                           "4500001c0000000040110000c0000201c6336401")
+    header = struct.pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+    capture = tmp_path / "synthetic.pcap"
+    with capture.open("wb") as stream:
+        stream.write(header)
+        for index in range(size):
+            packet = prefix + struct.pack("!HHHH", 10000 + index, 53, 8, 0)
+            stream.write(struct.pack("<IIII", 1700000000, index, len(packet), len(packet)) + packet)
+
+    registry, accounts, producers = [], [], []
+    for index in range(2):
+        token, credential, event = _credential("pcap_replay")
+        scope = {key: event[key] for key in ("organization_id", "site_id", "source_id")}
+        registry.append(credential)
+        user = f"viewer{index}"
+        password = secrets.token_urlsafe(32)
+        accounts.append({**scope, "username": user, "role": "viewer",
+                         "token_sha256": sha256(password.encode()).hexdigest()})
+        args = [sys.executable, "-m", "nexguard.sensor.cli", "replay", str(capture)]
+        for key, value in scope.items():
+            args.extend(["--" + key.replace("_", "-"), value])
+        replay = subprocess.run(args, capture_output=True, text=True, check=True, timeout=20)
+        health = json.loads(replay.stderr)
+        assert (health["frames_received"], health["frames_skipped"], health["events_emitted"]) == (size, 0, size)
+        lines = replay.stdout.splitlines(keepends=True)
+        expected = {json.loads(line)["event_id"] for line in lines}
+        assert len(expected) == len(lines) == size
+        half, full = (tmp_path / f"{index}-{label}.jsonl" for label in ("half", "full"))
+        half.write_text("".join(lines[:size // 2]))
+        full.write_text(replay.stdout)
+        producers.append((token, scope, (user, password), half, full, expected))
+
+    for variable, records in (("NEXGUARD_INGEST_CREDENTIALS_FILE", registry),
+                              ("NEXGUARD_DASHBOARD_ACCOUNTS_FILE", accounts)):
+        path = tmp_path / variable
+        path.write_text(json.dumps(records))
+        monkeypatch.setenv(variable, str(path))
+    monkeypatch.setenv("NEXGUARD_DATABASE_URL", pg[0])
+
+    def upload(producer, path, url):
+        cmd = [sys.executable, "-m", "nexguard.sensor.upload", str(path), "--receiver", url + PASSIVE]
+        return subprocess.run(cmd, env=os.environ | {"NEXGUARD_PASSIVE_TOKEN": producer[0]},
+                              capture_output=True, text=True, timeout=60)
+
+    def view(client, index):
+        _, scope, auth, _, _, ids = producers[index]
+        overview = client.get("/api/overview", auth=auth).json()
+        assert overview["scope"] == scope
+        assert overview["telemetry"]["status"] in {"available", "empty"}
+        assert all(row["event_id"] in ids for row in overview["telemetry"]["recent_events"])
+        assert client.get("/api/overview", params=producers[1-index][1], auth=auth).status_code == 403
+        return overview["telemetry"]["event_count"]
+
+    def deliver(client, pool, url, full):
+        start = monotonic()
+        uploads = [pool.submit(upload, p, p[4] if full else p[3], url) for p in producers]
+        rounds = 0
+        while True:
+            list(pool.map(lambda idx: view(client, idx), range(2)))
+            rounds += 1
+            if all(future.done() for future in uploads):
+                break
+            sleep(0.02)
+        for future in uploads:
+            result = future.result()
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout)["acknowledged_events"] == (size if full else size // 2)
+        print(f"full_retry={full} wall_seconds={monotonic()-start:.3f} paired_read_rounds={rounds}")
+
+    with ThreadPoolExecutor(max_workers=4) as pool, TestClient(dashboard_app()) as client:
+        with _live_api() as url:
+            deliver(client, pool, url, full=False)
+        receipts = []
+        for p in producers:
+            result = upload(p, p[4], url)
+            assert result.returncode == 1 and json.loads(result.stderr)["acknowledged_events"] == 0
+            rows = _records(pg[1], p[1])
+            assert len(rows) == size // 2
+            receipts.append({row["event_id"]: row["received_at"] for row in rows})
+        with _live_api() as restarted:
+            deliver(client, pool, restarted, full=True)
+        for index, p in enumerate(producers):
+            rows = _records(pg[1], p[1])
+            assert len(rows) == size and {str(row["event_id"]) for row in rows} == p[5]
+            assert all(row["received_at"] == receipts[index][row["event_id"]]
+                       for row in rows if row["event_id"] in receipts[index])
+            assert view(client, index) == size
