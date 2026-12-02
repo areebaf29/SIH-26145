@@ -96,3 +96,5 @@ the old receiver.
 The deployment rehearsal uses two separate Ubuntu 24.04 CI VMs and synthetic
 data. The second VM checks every replayed event ID and original receipt time,
 credential scope, role restrictions, the signed ZIP and service outage recovery.
+It also restores into a local Ubuntu KVM guest, reboots the guest and repeats
+those checks after verifying that the kernel boot ID changed.
