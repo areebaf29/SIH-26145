@@ -142,3 +142,11 @@
 - **Architectural decisions** — Reports are operator-managed JSON revisions. A correction moves a finding while preserving its evidence and records the previous and new campaign, analyst annotation, reason, and UTC timestamp.
 - **Limitations** — Groupings are investigative hypotheses. Real incident coverage, cross-source correlation, authenticated analyst identities, and a dashboard editor have yet to be verified or implemented. This phase applies corrections to local reports only.
 - **Next steps** — Review the Phase 10 report workflow before Phase 11 evidence integrity.
+
+## Phase 11 · Evidence integrity · Lab verified
+
+- **Completed work** — Added a CLI to export campaign revisions and exact scoped PostgreSQL evidence. The exporter reconstructs each rule finding and fingerprint, then signs a SHA-256 manifest of the report and evidence with Ed25519. The verifier checks the archive and signature offline using a separately supplied trusted public key.
+- **Verification** — Exported the amended Phase 10 demo report in the disposable lab. The bundle contained 96 referenced synthetic events and one amendment and verified with no database URL configured. Automated coverage checked exact event IDs, the preserved report, modified and removed evidence, and a wrong public key. The PostgreSQL-backed suite passed 70 tests and skipped privileged live capture.
+- **Architectural decisions** — Use a fixed ZIP entry set, an atomic no-overwrite export, and externally supplied trust. An independently operated ledger could add witnessed timing if required. This lab implementation uses offline signing.
+- **Limitations** — The lab uses file-based signing keys. Central key management, revocation, and independently witnessed timestamps remain outside this implementation.
+- **Next steps** — Review Phase 11 before Phase 12 identity and organization controls.

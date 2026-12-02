@@ -5,6 +5,7 @@ description = "Passive cybersecurity monitoring foundation for SIH26145"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.14,<2",
+    "cryptography>=45,<50",
     "fastapi>=0.115,<1",
     "psycopg[binary]>=3.2,<4",
     "pydantic>=2.10,<3",
@@ -20,6 +21,7 @@ agent = ["psutil>=7,<9"]
 nexguard-agent = "nexguard.agent.cli:main"
 nexguard-baseline = "nexguard.baseline:main"
 nexguard-campaigns = "nexguard.campaigns:main"
+nexguard-evidence = "nexguard.evidence:main"
 nexguard-features = "nexguard.feature_export:main"
 nexguard-rules = "nexguard.rules_cli:main"
 nexguard-sensor = "nexguard.sensor.cli:main"

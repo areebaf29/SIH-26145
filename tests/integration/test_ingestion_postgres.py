@@ -510,3 +510,50 @@ def test_campaign_reports_trace_and_amend_scoped_findings(pg, tmp_path, monkeypa
     assert restored["campaigns"][0] == first
     assert restored["campaigns"][2]["members"] == []
     assert len(restored["amendments"]) == 2
+
+    from cryptography.hazmat.primitives.serialization import (
+        Encoding, NoEncryption, PrivateFormat, PublicFormat,
+    )
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from zipfile import ZipFile
+
+    bundle = tmp_path / "evidence.zip"
+    signer = Ed25519PrivateKey.generate()
+    private = tmp_path / "signing.pem"
+    public = tmp_path / "trusted.pem"
+    private.write_bytes(signer.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+    public.write_bytes(signer.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo))
+    subprocess.run([
+        sys.executable, "-m", "nexguard.evidence", "export", str(revision_file),
+        "--private-key", str(private), "--output", str(bundle),
+    ], capture_output=True, text=True, timeout=15, check=True)
+
+    def verify(path, trusted=public):
+        return subprocess.run([
+            sys.executable, "-m", "nexguard.evidence", "verify", str(path),
+            "--public-key", str(trusted),
+        ], capture_output=True, text=True, timeout=15,
+            env={key: value for key, value in os.environ.items() if key != "NEXGUARD_DATABASE_URL"})
+
+    assert verify(bundle).returncode == 0
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    assert json.loads(files["campaigns.json"]) == revised
+    assert {json.loads(line)["event"]["event_id"] for line in files["events.jsonl"].splitlines()} == set().union(*all_ids)
+
+    wrong = tmp_path / "wrong.pem"
+    wrong.write_bytes(Ed25519PrivateKey.generate().public_key().public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo,
+    ))
+    assert "invalid signature or wrong public key" in verify(bundle, wrong).stderr
+
+    broken = tmp_path / "broken.zip"
+    with ZipFile(broken, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data + b" " if name == "events.jsonl" else data)
+    assert "evidence hash mismatch" in verify(broken).stderr
+    with ZipFile(broken, "w") as archive:
+        for name, data in files.items():
+            if name != "events.jsonl":
+                archive.writestr(name, data)
+    assert "missing, duplicate or unexpected entries" in verify(broken).stderr
