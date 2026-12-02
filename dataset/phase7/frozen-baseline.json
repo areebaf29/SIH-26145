@@ -1,0 +1,40 @@
+{
+  "baseline": "benign_median_ratio_v1",
+  "benign_train_windows": 131,
+  "benign_validation_windows": 352,
+  "capture_prefix_bytes": 469762048,
+  "capture_sample_sha256": "e20690ca329e519a22c00b75f7f05f2e17d4b06d2a885bcc00a652d575d14985",
+  "holdout": "time",
+  "label_basis": "Publisher designates Monday benign at the capture level. No flow-level label join was performed.",
+  "mirror_revision": "70bac6246d99cf046186a02e1cce6883e2ffe7ea",
+  "nexguard_revision": "aed956e055ab29f46c33ada96993f2e5fe94bbc3",
+  "scales": {
+    "byte_count": 3955,
+    "distinct_destination_ips": 1,
+    "distinct_destination_ports": 1,
+    "packet_count": 14
+  },
+  "source_capture": "CICIDS2017 Monday-WorkingHours.pcap",
+  "split_window_starts_utc": {
+    "test": [
+      "2017-07-03T12:10:00+00:00"
+    ],
+    "train": [
+      "2017-07-03T12:00:00+00:00"
+    ],
+    "validation": [
+      "2017-07-03T12:05:00+00:00"
+    ]
+  },
+  "test_confusion_matrix": {
+    "fn": 0,
+    "fp": 19,
+    "tn": 303,
+    "tp": 0
+  },
+  "test_windows": 322,
+  "threshold": 85.06371681415929,
+  "train_windows": 131,
+  "validation_windows": 352,
+  "window_seconds": 300
+}

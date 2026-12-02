@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "candidate": "logistic",
+  "feature_names": [
+    "flow_records",
+    "packet_count",
+    "byte_count",
+    "destinations",
+    "destination_ports",
+    "packets_per_flow",
+    "ip_bytes_per_packet",
+    "no_port_share",
+    "tcp_share",
+    "udp_share"
+  ],
+  "transform": "log1p",
+  "threshold": 0.053205272698688556,
+  "parameters": {
+    "coefficients": [
+      -0.8252500816767918,
+      0.9318341294796038,
+      2.7893574297651265,
+      1.5604360486758921,
+      -4.87203267867811,
+      2.2896929147472607,
+      0.7094010164299231,
+      0.07963216606385569,
+      4.298077294508254,
+      -4.25306047016645
+    ],
+    "intercept": -20.985645896710317
+  },
+  "scikit_learn": "1.8.0"
+}

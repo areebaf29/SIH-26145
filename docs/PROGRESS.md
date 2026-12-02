@@ -99,3 +99,11 @@
 
 - The fixed baseline had 9.7% recall, 99.6% precision, and a 0.02% false-positive rate. The Phase 6 rules had 15.3% recall, 86.3% precision, and a 1.38% false-positive rate. A repeat run matched the scores, exclusions, replay counts, and input hashes.
 - These are source-window results for four lab captures. Successive windows can cover the same underlying traffic, and all unresolved summaries came from scenario 3-1. Both detectors missed most attack-labeled summaries. Phase 7 remains in progress. Use separate development captures for any model changes and reserve a fresh holdout for the next comparison.
+
+### Phase 7 final evaluation · Complete
+
+- **Completed work** — Trained and ranked logistic regression and a depth-four decision tree on capture-disjoint IoT-23 splits. Locked the winning logistic model on validation, then evaluated it on a later IoT-23 slice and a fresh CICIDS2017 slice from an independent lab. Archived the offline preparation and training scripts, model coefficients, and metrics in the [Phase 7 report](../dataset/phase7/README.md).
+- **Verification** — Re-ran label preparation for all seven captures and reproduced the prepared splits, model coefficients, threshold, and metrics byte-for-byte. The exported model reproduced the fitted estimator's scores on both holdouts. The repository test suite returned 58 passed and eight skipped. Seven skips require PostgreSQL and one requires privileged live capture.
+- **Decision** — Keep the trained candidate as a research artifact. It caught 40 of 40 attack-labeled summaries and raised one false alarm among 73 benign summaries in the later IoT-23 slice. On the independent site, it caught six of six and raised 1,423 false alarms among 1,552 benign summaries (91.7%). The frozen baseline caught the same six and raised 67 false alarms there. The rules raised 41 and caught three.
+- **Limitations** — Both holdouts are slices of lab recordings. The external slice contained only six positive source summaries, and windows can share underlying connections. The validation threshold failed to transfer across labs. No model is approved for deployment.
+- **Next steps** — Review Phase 7 before Phase 8. Any continuous inference evaluation should use shadow results and account for the measured cross-site false alarms.
