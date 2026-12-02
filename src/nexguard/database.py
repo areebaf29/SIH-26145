@@ -33,6 +33,15 @@ Index(
     telemetry.c.event_id,
 )
 
+Index(
+    "ix_telemetry_source_received_at",
+    telemetry.c.organization_id,
+    telemetry.c.site_id,
+    telemetry.c.source_id,
+    telemetry.c.received_at,
+    telemetry.c.event_id,
+)
+
 
 def postgres_url(value: str) -> URL:
     try:

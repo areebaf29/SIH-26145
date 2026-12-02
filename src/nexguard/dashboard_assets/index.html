@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>NexGuard · SOC overview</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/" aria-label="NexGuard home"><span class="mark" aria-hidden="true">N</span>NexGuard</a>
+      <div class="topbar-context">Monitoring console</div>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="page-heading" aria-labelledby="title">
+      <div>
+        <h1 id="title">SOC overview</h1>
+        <p class="scope">Source <code id="source">Loading scope…</code></p>
+      </div>
+      <div class="refresh">
+        <span id="updated" role="status">Connecting…</span>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+    </section>
+    <p class="banner" id="error" role="alert" hidden></p>
+    <section class="summary" aria-label="Monitoring summary">
+      <article class="metric">
+        <h2>Telemetry received</h2>
+        <p class="value" id="event-count">—</p>
+        <p class="subtle">Last 24 hourly buckets</p>
+      </article>
+      <article class="metric">
+        <h2>Last source receipt</h2>
+        <p class="value receipt" id="last-received">—</p>
+        <p class="subtle" id="receipt-date">Waiting for telemetry</p>
+      </article>
+      <article class="metric">
+        <h2>Shadow windows scored</h2>
+        <p class="value" id="shadow-count">—</p>
+        <p class="subtle" id="shadow-context">Up to 12 committed intervals</p>
+      </article>
+    </section>
+    <div class="split">
+      <section class="panel" aria-labelledby="activity-title">
+        <div class="panel-heading">
+          <div><h2 id="activity-title">Telemetry activity</h2><p>Receipts by hour · UTC</p></div>
+          <span class="legend"><span aria-hidden="true"></span>Events</span>
+        </div>
+        <p class="empty" id="activity-state">Loading telemetry…</p>
+        <div id="activity-chart" hidden>
+          <canvas id="receipts" role="img" aria-label="Hourly telemetry receipt counts"></canvas>
+          <p class="chart-labels"><span id="first-hour"></span><span id="last-hour"></span></p>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="shadow-title">
+        <div class="panel-heading"><div><h2 id="shadow-title">Detector comparison</h2><p>Shadow flags / scored windows</p></div></div>
+        <p class="empty" id="detector-state">Loading detector output…</p>
+        <ul id="detectors" class="detectors" hidden></ul>
+        <p class="alert-status">Production alerts <strong id="alert-status">—</strong></p>
+      </section>
+    </div>
+    <section class="panel recent" aria-labelledby="recent-title">
+      <div class="panel-heading"><div><h2 id="recent-title">Recent telemetry</h2><p>Latest receipts for the configured source</p></div></div>
+      <p class="empty" id="recent-state">Loading recent telemetry…</p>
+      <div class="table-scroll" id="table-container" hidden>
+        <table>
+          <thead><tr><th scope="col">Event</th><th scope="col">Origin</th><th scope="col">Observed (UTC)</th><th scope="col">Received (UTC)</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

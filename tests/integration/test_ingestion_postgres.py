@@ -382,3 +382,61 @@ def test_shadow_follower_checkpoint_and_candidate_rollback(pg, tmp_path, monkeyp
     retried = run(4)
     assert retried.returncode == 0 and not retried.stdout
     assert not (output / ".pending").exists()
+
+
+def test_dashboard_reads_only_configured_scope_and_shadow(pg, tmp_path, monkeypatch):
+    from nexguard.dashboard import create_app as create_dashboard
+
+    _, credentials, payload = _credential("pcap_replay")
+    _, _, other_payload = _credential("pcap_replay")
+    for record in (payload, other_payload):
+        store_batch(pg[1], [NetworkFlowEvent.model_validate(record)])
+    monkeypatch.setenv("NEXGUARD_DATABASE_URL", pg[0])
+    password = secrets.token_urlsafe(32)
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_PASSWORD", password)
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_SHADOW_DIRECTORY", str(tmp_path))
+    scope = {key: credentials[key] for key in ("organization_id", "site_id", "source_id")}
+    for key, value in scope.items():
+        monkeypatch.setenv("NEXGUARD_DASHBOARD_" + key.upper(), value)
+
+    with TestClient(create_dashboard()) as client:
+        assert client.get("/api/overview").status_code == 401
+        assert client.get("/dashboard.js").status_code == 401
+        auth = ("operator", password)
+        page = client.get("/", auth=auth)
+        assert page.status_code == 200 and "SOC overview" in page.text
+        assert page.headers["cache-control"] == "no-store"
+        assert client.get("/dashboard.js", auth=auth).status_code == 200
+        empty_shadow = client.get("/api/overview", auth=auth).json()
+        assert empty_shadow["shadow"]["status"] == "waiting"
+
+        manifest = tmp_path / "run.json"
+        manifest.write_text(json.dumps({"version": 1, **scope}))
+        interval = {
+            "status": "completed", "mode": "shadow", "windows": 1,
+            "window_start": "2026-01-01T00:00:00Z", "window_end": "2026-01-01T00:05:00Z",
+            "detectors": {"phase_6_rules": {"would_flag": 1}},
+        }
+        bucket = tmp_path / "20260101T000000Z.jsonl"
+        bucket.write_text(json.dumps(interval) + "\n")
+        overview = client.get("/api/overview", auth=auth).json()
+        assert overview["scope"] == scope
+        assert overview["telemetry"]["event_count"] == 1
+        assert len(overview["telemetry"]["hours"]) == 24
+        assert [row["event_id"] for row in overview["telemetry"]["recent_events"]] == [payload["event_id"]]
+        assert overview["shadow"]["intervals"][0]["detectors"]["phase_6_rules"]["would_flag"] == 1
+        assert overview["alerts"]["status"] == "unconfigured"
+
+        manifest.write_text(json.dumps({"version": 1, **scope, "site_id": str(uuid4())}))
+        assert client.get("/api/overview", auth=auth).json()["shadow"] == {"status": "scope_mismatch"}
+        manifest.write_text(json.dumps({"version": 1, **scope}))
+        bucket.write_text("unreadable")
+        invalid_shadow = client.get("/api/overview", auth=auth).json()
+        assert invalid_shadow["shadow"]["status"] == "unavailable"
+        assert invalid_shadow["telemetry"]["event_count"] == 1
+
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_SOURCE_ID", str(uuid4()))
+    with TestClient(create_dashboard()) as client:
+        data = client.get("/api/overview", auth=auth).json()["telemetry"]
+        assert data["status"] == "empty" and data["event_count"] == 0
+        assert data["recent_events"] == [] and data["last_received"] is None
