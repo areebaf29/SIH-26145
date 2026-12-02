@@ -557,3 +557,84 @@ def test_campaign_reports_trace_and_amend_scoped_findings(pg, tmp_path, monkeypa
             if name != "events.jsonl":
                 archive.writestr(name, data)
     assert "missing, duplicate or unexpected entries" in verify(broken).stderr
+
+    # Publish the real signed bundle and exercise the analyst-facing download.
+    from nexguard.dashboard import create_app as dashboard_app
+
+    scope = {key: revised[key] for key in ("organization_id", "site_id", "source_id")}
+    other = {**scope, "organization_id": str(uuid4())}
+    records = []
+    for name, assigned in (("first", scope), ("second", other)):
+        password = secrets.token_urlsafe(32)
+        records.append({**assigned, "username": name, "role": "exporter",
+                        "token_sha256": sha256(password.encode()).hexdigest()})
+        path = tmp_path / assigned["organization_id"] / assigned["site_id"] / (assigned["source_id"] + ".zip")
+        path.parent.mkdir(parents=True)
+        path.write_bytes(bundle.read_bytes())
+        if name == "first":
+            first_auth = (name, password)
+        else:
+            second_auth = (name, password)
+    registry = tmp_path / "accounts.json"
+    registry.write_text(json.dumps(records))
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_ACCOUNTS_FILE", str(registry))
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_EVIDENCE_DIRECTORY", str(tmp_path))
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_EVIDENCE_PUBLIC_KEY", str(public))
+    with TestClient(dashboard_app()) as client:
+        assert client.get("/api/evidence", auth=first_auth).content == bundle.read_bytes()
+        assert client.get("/api/evidence", auth=second_auth).status_code == 503
+        assert client.get("/api/evidence", params=other, auth=first_auth).status_code == 403
+
+
+def test_account_scope_and_upload_ownership(pg, tmp_path, monkeypatch):
+    from nexguard.dashboard import create_app as dashboard_app
+    import struct
+
+    records = []
+    auth = {}
+    scopes = []
+    events = []
+    for org in range(2):
+        _, _, event = _credential("pcap_replay")
+        store_batch(pg[1], [NetworkFlowEvent.model_validate(event)])
+        events.append(event["event_id"])
+        scope = {key: event[key] for key in ("organization_id", "site_id", "source_id")}
+        scopes.append(scope)
+        for role in ("viewer", "uploader"):
+            username = f"{role}{org}"
+            password = secrets.token_urlsafe(32)
+            auth[role, org] = (username, password)
+            records.append({**scope, "username": username, "role": role,
+                            "token_sha256": sha256(password.encode()).hexdigest()})
+    registry = tmp_path / "accounts.json"
+    registry.write_text(json.dumps(records))
+    monkeypatch.setenv("NEXGUARD_DATABASE_URL", pg[0])
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_ACCOUNTS_FILE", str(registry))
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_PASSWORD", "legacy" * 5)
+
+    with TestClient(dashboard_app()) as client:
+        assert client.get("/", auth=("operator", "legacy" * 5)).status_code == 401
+        for org in range(2):
+            viewer = auth["viewer", org]
+            overview = client.get("/api/overview", auth=viewer).json()
+            assert overview["scope"] == scopes[org]
+            assert [e["event_id"] for e in overview["telemetry"]["recent_events"]] == [events[org]]
+            assert client.get("/api/overview", params=scopes[1-org], auth=viewer).status_code == 403
+            assert client.post("/api/upload-jobs", auth=viewer).status_code == 403
+            assert client.get("/api/evidence", auth=viewer).status_code == 403
+        headers = {"Content-Type": "application/vnd.tcpdump.pcap"}
+        upload = auth["uploader", 0]
+        def submit(body):
+            return client.post("/api/upload-jobs", auth=upload, headers=headers, content=body)
+        assert submit(b"invalid").status_code == 422
+        assert submit(bytes(1024 * 1024 + 1)).status_code == 413
+        capture = struct.pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1)
+        capture += struct.pack("<IIII", 1, 0, 14, 14) + bytes(14)
+        response = submit(capture)
+        assert response.status_code == 201
+        result = response.json()
+        assert (result["frames"], result["ip_frames"]) == (1, 0)
+        url = "/api/upload-jobs/" + result["job_id"]
+        assert client.get(url, auth=upload).json() == result
+        assert client.get(url, auth=auth["uploader", 1]).status_code == 404
+        assert client.get(url, auth=auth["viewer", 0]).status_code == 403

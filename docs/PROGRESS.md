@@ -150,3 +150,10 @@
 - **Architectural decisions** — Use a fixed ZIP entry set, an atomic no-overwrite export, and externally supplied trust. An independently operated ledger could add witnessed timing if required. This lab implementation uses offline signing.
 - **Limitations** — The lab uses file-based signing keys. Central key management, revocation, and independently witnessed timestamps remain outside this implementation.
 - **Next steps** — Review Phase 11 before Phase 12 identity and organization controls.
+
+## Phase 12 · Identity and organizations · Lab verified
+
+- **Completed work** — Added operator-provisioned accounts with an assigned organization, site, source and role. Viewers read scoped telemetry. Exporters can download trusted, scoped Phase 11 bundles. Uploaders can run bounded offline capture summaries and retrieve their own job results. Setup and API details are in [the dashboard guide](DASHBOARD.md#phase-12-multi-user-setup-on-linux).
+- **Verification** — Ran the PostgreSQL-backed `.venv/bin/pytest -q -rs` suite with a disposable database. 71 passed and one privileged live-sensor test skipped because it requires CAP_NET_RAW in an isolated network namespace. Tests covered two organizations, explicit cross-scope requests, an incorrectly filed signed bundle, owner-only job reads, view-only restrictions, oversized and malformed captures, and legacy authentication. A Chromium check exercised all three roles, processed a 97-frame synthetic PCAP and compared the downloaded bundle byte-for-byte. A worker check confirmed the seccomp filter denied opening a file and creating a socket.
+- **Decisions** — Keep signing offline. Bind every web operation to a server-provisioned account scope. Keep uploaded bytes in memory and parse them in a separate resource-limited Linux process with an empty environment and an allowlist of system calls. Return only aggregate counts.
+- **Limits and next step** — Single-process Linux lab with locally provisioned accounts, application-level tenant enforcement and temporary upload summaries. Review these results before Phase 13 qualification of isolation, performance, loss, recovery, retention and updates.

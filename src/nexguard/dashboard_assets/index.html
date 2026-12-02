@@ -73,6 +73,17 @@
         </table>
       </div>
     </section>
+    <section class="panel" id="export-panel" hidden>
+      <h2>Evidence</h2>
+      <a href="/api/evidence" download="evidence.zip">Download signed evidence</a>
+    </section>
+    <section class="panel" id="upload-panel" hidden>
+      <h2>Offline capture summary</h2>
+      <label for="capture">Classic Ethernet PCAP, up to 1 MiB</label>
+      <input type="file" id="capture" accept=".pcap">
+      <button type="button" id="upload">Analyze capture</button>
+      <p role="status" id="upload-result"></p>
+    </section>
   </main>
 </body>
 </html>

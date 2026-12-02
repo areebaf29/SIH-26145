@@ -136,6 +136,8 @@ async function refresh() {
     const data = await response.json();
     byId("source").textContent = data.scope.source_id;
     byId("source").title = `Organization ${data.scope.organization_id} · Site ${data.scope.site_id}`;
+    byId("export-panel").hidden = data.role !== "exporter";
+    byId("upload-panel").hidden = data.role !== "uploader";
     renderTelemetry(data.telemetry, data.as_of);
     renderShadow(data.shadow, data.alerts);
     statusMessage("error", "");
@@ -147,6 +149,30 @@ async function refresh() {
     button.disabled = false;
   }
 }
+
+byId("upload").addEventListener("click", async () => {
+  const file = byId("capture").files[0];
+  const result = byId("upload-result");
+  if (!file || file.size > 1024 * 1024) {
+    result.textContent = "Choose a PCAP file up to 1 MiB.";
+    return;
+  }
+  byId("upload").disabled = true;
+  result.textContent = "Analyzing capture…";
+  try {
+    const response = await fetch("/api/upload-jobs", {
+      method: "POST", headers: { "Content-Type": "application/vnd.tcpdump.pcap" }, body: file,
+    });
+    const job = await response.json();
+    result.textContent = response.ok
+      ? `Processed ${job.frames} frames, including ${job.ip_frames} IP frames.`
+      : job.detail;
+  } catch {
+    result.textContent = "Could not complete the upload.";
+  } finally {
+    byId("upload").disabled = false;
+  }
+});
 
 byId("refresh").addEventListener("click", refresh);
 new ResizeObserver(drawReceipts).observe(byId("receipts"));

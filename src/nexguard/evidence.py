@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from itertools import batched
 from pathlib import Path
+from typing import BinaryIO
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZipFile
 
@@ -127,7 +128,7 @@ def export_bundle(report_path: Path, key_path: Path, destination: Path) -> None:
             path.unlink(missing_ok=True)
 
 
-def verify_bundle(path: Path, key_path: Path) -> None:
+def verify_bundle(path: Path | BinaryIO, key_path: Path) -> None:
     key = load_pem_public_key(read_limited(key_path, 16 * 1024))
     if not isinstance(key, Ed25519PublicKey):
         raise ValueError("expected a trusted Ed25519 public key")
