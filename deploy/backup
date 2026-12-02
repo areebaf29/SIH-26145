@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+[[ $EUID == 0 && $# == 1 ]] || { echo "Usage as root: deploy/backup NEW_DIRECTORY" >&2; exit 1; }
+dest=$(realpath -m "$1")
+[[ ! -e $dest ]]
+stage=$(mktemp -d "$(dirname "$dest")/.nexguard-backup.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+runuser -u postgres -- pg_dump --format=custom --no-owner --no-privileges nexguard > "$stage/database.dump"
+cp /etc/nexguard/{accounts,sources}.json "$stage/"
+if [[ -f /etc/nexguard/trusted.pem ]]; then cp /etc/nexguard/trusted.pem "$stage/"; fi
+cp -R /var/lib/nexguard/evidence "$stage/"
+basename "$(readlink -f /opt/nexguard/current)" > "$stage/revision"
+(cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+mv -nT "$stage" "$dest"
+[[ ! -d $stage ]]

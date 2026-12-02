@@ -1,0 +1,22 @@
+[Unit]
+Description=NexGuard ingest
+After=postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=nxingest
+Group=nxingest
+WorkingDirectory=/opt/nexguard/current
+Environment=NEXGUARD_DATABASE_URL=postgresql+psycopg:///nexguard
+Environment=NEXGUARD_INGEST_CREDENTIALS_FILE=/etc/nexguard/sources.json
+ExecStart=/opt/nexguard/current/.venv/bin/uvicorn nexguard.api:create_app --factory --host 127.0.0.1 --port 8100 --workers 1
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

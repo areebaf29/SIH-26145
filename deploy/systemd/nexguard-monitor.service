@@ -1,0 +1,6 @@
+[Unit]
+Description=Check NexGuard services, storage and recent intake failures
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nexguard/current/deploy/monitor

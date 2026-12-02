@@ -1,0 +1,24 @@
+[Unit]
+Description=NexGuard dashboard
+After=postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=nxdash
+Group=nxdash
+WorkingDirectory=/opt/nexguard/current
+Environment=NEXGUARD_DATABASE_URL=postgresql+psycopg:///nexguard
+Environment=NEXGUARD_DASHBOARD_ACCOUNTS_FILE=/etc/nexguard/accounts.json
+Environment=NEXGUARD_DASHBOARD_EVIDENCE_DIRECTORY=/var/lib/nexguard/evidence
+Environment=NEXGUARD_DASHBOARD_EVIDENCE_PUBLIC_KEY=/etc/nexguard/trusted.pem
+ExecStart=/opt/nexguard/current/.venv/bin/uvicorn nexguard.dashboard:create_app --factory --host 127.0.0.1 --port 8101 --workers 1
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

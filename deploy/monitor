@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -eu
+status=0
+for unit in nexguard-ingest nexguard-dashboard; do
+    systemctl is-active --quiet "$unit" || { echo "$unit inactive"; status=1; }
+done
+curl --max-time 3 -fsS http://127.0.0.1:8100/healthz >/dev/null || status=1
+code=$(curl --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8101/api/overview) || status=1
+[[ $code == 401 ]] || status=1
+runuser -u nxdash -- psql -XAt -v ON_ERROR_STOP=1 -d nexguard -c "SELECT 'last_receipt=' || COALESCE(max(received_at)::text,'none') FROM telemetry_events" || status=1
+for dir in /var/lib/postgresql /var/lib/nexguard; do
+    used=$(df --output=pcent "$dir" | tail -1 | tr -dc '0-9')
+    echo "$dir used=$used%"
+    [[ -n $used && $used -lt 90 ]] || status=1
+done
+logs=$(journalctl -u nexguard-ingest --since '5 minutes ago' --no-pager -o cat) || status=1
+failures=$(grep -Ec 'POST /v1/telemetry/[^ ]* HTTP/[^"]+" [45][0-9][0-9]' <<< "$logs" || true)
+echo "failed_ingestion_requests_5m=$failures"
+[[ $failures == 0 ]] || status=1
+exit "$status"
