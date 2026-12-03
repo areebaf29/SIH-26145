@@ -1,0 +1,33 @@
+name: Windows to Linux capture
+on:
+  workflow_dispatch:
+  push:
+    branches: [nexguard/interactive-monitoring]
+    paths: [demo/windows_peer.py, .github/workflows/peer-demo.yml]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+        with:
+          version: "0.13.9"
+          python-version: "3.12"
+      - name: Capture the local guest session
+        shell: pwsh
+        run: |
+          choco install qemu -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "QEMU installation failed" }
+          curl.exe -fsSL --retry 3 -o linux.img https://github.com/cirros-dev/cirros/releases/download/0.6.3/cirros-0.6.3-x86_64-disk.img
+          if ((Get-FileHash linux.img).Hash -ne '7d6355852aeb6dbcd191bcda7cd74f1536cfe5cbf8a10495a7283a8396e4b75b') { throw "Image checksum mismatch" }
+          uv run --locked python demo/windows_peer.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: peer-metadata
+          path: peer-metadata.json
+          retention-days: 1
