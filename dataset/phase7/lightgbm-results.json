@@ -1,0 +1,118 @@
+{
+  "train_size": 6430,
+  "validation_size": 1667,
+  "chosen": "logistic",
+  "validation_ranking": {
+    "logistic": {
+      "tp": 1145,
+      "fn": 1,
+      "fp": 16,
+      "tn": 505,
+      "recall": 0.9991273996509599,
+      "precision": 0.9862187769164513,
+      "false_positive_rate": 0.030710172744721688,
+      "average_precision": 0.995668411212298
+    },
+    "lightgbm": {
+      "tp": 1091,
+      "fn": 55,
+      "fp": 5,
+      "tn": 516,
+      "recall": 0.9520069808027923,
+      "precision": 0.9954379562043796,
+      "false_positive_rate": 0.009596928982725527,
+      "average_precision": 0.9882557717063581
+    },
+    "tree_depth_4": {
+      "tp": 1012,
+      "fn": 134,
+      "fp": 2,
+      "tn": 519,
+      "recall": 0.8830715532286213,
+      "precision": 0.9980276134122288,
+      "false_positive_rate": 0.003838771593090211,
+      "average_precision": 0.9889798291273943
+    }
+  },
+  "validation_positive": 1146,
+  "train_positive": 2010,
+  "chosen_threshold": 0.053205272698688556,
+  "test": {
+    "temporal": {
+      "logistic": {
+        "tp": 40,
+        "fn": 0,
+        "fp": 1,
+        "tn": 72,
+        "recall": 1.0,
+        "precision": 0.975609756097561,
+        "false_positive_rate": 0.0136986301369863
+      },
+      "frozen_baseline": {
+        "tp": 0,
+        "fn": 40,
+        "fp": 0,
+        "tn": 73,
+        "recall": 0.0,
+        "precision": null,
+        "false_positive_rate": 0.0
+      },
+      "phase_6_rules": {
+        "tp": 0,
+        "fn": 40,
+        "fp": 0,
+        "tn": 73,
+        "recall": 0.0,
+        "precision": null,
+        "false_positive_rate": 0.0
+      },
+      "lightgbm": {
+        "tp": 40,
+        "fn": 0,
+        "fp": 1,
+        "tn": 72,
+        "recall": 1.0,
+        "precision": 0.975609756097561,
+        "false_positive_rate": 0.0136986301369863
+      }
+    },
+    "external": {
+      "logistic": {
+        "tp": 6,
+        "fn": 0,
+        "fp": 1423,
+        "tn": 129,
+        "recall": 1.0,
+        "precision": 0.004198740377886634,
+        "false_positive_rate": 0.916881443298969
+      },
+      "frozen_baseline": {
+        "tp": 6,
+        "fn": 0,
+        "fp": 67,
+        "tn": 1485,
+        "recall": 1.0,
+        "precision": 0.0821917808219178,
+        "false_positive_rate": 0.043170103092783504
+      },
+      "phase_6_rules": {
+        "tp": 3,
+        "fn": 3,
+        "fp": 41,
+        "tn": 1511,
+        "recall": 0.5,
+        "precision": 0.06818181818181818,
+        "false_positive_rate": 0.026417525773195876
+      },
+      "lightgbm": {
+        "tp": 6,
+        "fn": 0,
+        "fp": 1303,
+        "tn": 249,
+        "recall": 1.0,
+        "precision": 0.004583651642475172,
+        "false_positive_rate": 0.8395618556701031
+      }
+    }
+  }
+}

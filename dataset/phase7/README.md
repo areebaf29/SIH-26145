@@ -84,3 +84,23 @@ The trainer exports JSON coefficients and threshold and checks that their scores
 match the fitted estimator. The tracked model and metrics were reproduced with
 scikit-learn 1.8.0, NumPy 2.5.5, and SciPy 1.18.1. Keep packet captures, raw
 labels, and per-source feature JSONL out of Git.
+
+## LightGBM follow-up
+
+The expanded comparison adds LightGBM 4.6.0, a class-balanced gradient-boosted
+classifier with 50 trees, learning rate 0.05, depth 3, at most eight leaves per
+tree and at least 30 training examples per leaf. To reproduce it, add
+`--with lightgbm==4.6.0` to the uv options above and
+`--lightgbm-out lightgbm-model.json` to the script arguments. Use a separate
+output directory for this run. The classifier uses the same predictors,
+log1p transform, capture-disjoint splits, threshold calibration and validation
+ranking as the original candidates. The optional model export includes the
+native booster text, ordered feature names and strict decision threshold.
+
+LightGBM ranked second by validation recall (95.2%), between logistic
+regression (99.9%) and the single decision tree (88.3%). On the later IoT-23
+slice it caught 40/40 attack windows and flagged 1/73 benign windows. On
+CICIDS2017 it caught 6/6 attack windows and flagged 1,303/1,552 benign windows.
+These previously examined test slices support retrospective comparison. A
+promotion decision needs fresh independent captures. The LightGBM artifact is
+for offline evaluation.

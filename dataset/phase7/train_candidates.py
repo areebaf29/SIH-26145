@@ -61,6 +61,9 @@ def check_order(earlier, later):
 def export_parameters(name, model, threshold):
     if name == "logistic":
         parameters = dict(coefficients=model.coef_[0].tolist(), intercept=float(model.intercept_[0]))
+    elif name == "lightgbm":
+        import lightgbm
+        parameters = dict(booster=model.booster_.model_to_string(), lightgbm=lightgbm.__version__)
     else:
         tree = model.tree_
         parameters = dict(left=tree.children_left.tolist(), right=tree.children_right.tolist(),
@@ -75,6 +78,9 @@ def score_export(export, x):
     if export["candidate"] == "logistic":
         logits = np.clip(x @ np.asarray(p["coefficients"]) + p["intercept"], -700, 700)
         return 1 / (1 + np.exp(-logits))
+    if export["candidate"] == "lightgbm":
+        from lightgbm import Booster
+        return Booster(model_str=p["booster"]).predict(x, num_threads=1)
     scores = []
     for features in x.astype(np.float32):
         node = 0
@@ -85,17 +91,30 @@ def score_export(export, x):
     return np.asarray(scores)
 
 
-def select_model(x_train, y_train, x_valid, y_valid):
+def select_model(x_train, y_train, x_valid, y_valid, lightgbm_out=None):
     results = []
-    for name, model in (
+    candidates = [
         ("logistic", LogisticRegression(class_weight="balanced", max_iter=1000, random_state=0)),
         ("tree_depth_4", DecisionTreeClassifier(max_depth=4, min_samples_leaf=30,
                                                 class_weight="balanced", random_state=0)),
-    ):
+    ]
+    if lightgbm_out:
+        from lightgbm import LGBMClassifier
+        candidates.append(("lightgbm", LGBMClassifier(
+            n_estimators=50, learning_rate=0.05, max_depth=3, num_leaves=8,
+            min_child_samples=30, class_weight="balanced", random_state=0,
+            deterministic=True, force_col_wise=True, n_jobs=1, verbosity=-1,
+        )))
+    boosted = None
+    for name, model in candidates:
         model.fit(x_train, y_train)
         scores = model.predict_proba(x_valid)[:, 1]
         benign_scores = np.sort(scores[~y_valid])
         threshold = float(benign_scores[ceil(0.95 * len(benign_scores)) - 1])
+        if name == "lightgbm":
+            boosted = export_parameters(name, model, threshold)
+            check_export(boosted, model, x_valid)
+            lightgbm_out.write_text(json.dumps(boosted, indent=2) + "\n")
         results.append((name, model, threshold, {
             **metrics(y_valid, scores > threshold),
             "average_precision": float(average_precision_score(y_valid, scores)),
@@ -103,11 +122,16 @@ def select_model(x_train, y_train, x_valid, y_valid):
     results.sort(key=lambda item: (-item[3]["recall"], -item[3]["average_precision"], item[0]))
     name, model, threshold, _ = results[0]
     exported = export_parameters(name, model, threshold)
-    predictions = model.predict_proba(x_valid)[:, 1]
-    exported_predictions = score_export(exported, x_valid)
+    check_export(exported, model, x_valid)
+    return exported, model, {key: data for key, _, _, data in results}, boosted
+
+
+def check_export(exported, model, x):
+    predictions = model.predict_proba(x)[:, 1]
+    exported_predictions = score_export(exported, x)
+    threshold = exported["threshold"]
     np.testing.assert_allclose(exported_predictions, predictions, atol=1e-10)
     np.testing.assert_array_equal(exported_predictions > threshold, predictions > threshold)
-    return exported, model, {key: data for key, _, _, data in results}
 
 
 
@@ -117,14 +141,18 @@ def main():
         parser.add_argument("--" + name, required=True, nargs="+", type=Path)
     parser.add_argument("--frozen-baseline", required=True, type=Path)
     parser.add_argument("--model-out", required=True, type=Path)
+    parser.add_argument("--lightgbm-out", type=Path,
+                        help="include LightGBM and save its offline model even if it ranks below first")
     args = parser.parse_args()
+    if args.lightgbm_out and args.lightgbm_out.resolve() == args.model_out.resolve():
+        parser.error("use distinct winner and LightGBM output paths")
     train, x_train, y_train = dataset(args.train)
     validation, x_valid, y_valid = dataset(args.validation)
     check_order(train, validation)
     if scope(train) & scope(validation):
         raise ValueError("train and validation captures overlap")
 
-    exported, model, ranking = select_model(x_train, y_train, x_valid, y_valid)
+    exported, model, ranking, boosted = select_model(x_train, y_train, x_valid, y_valid, args.lightgbm_out)
     name, threshold = exported["candidate"], exported["threshold"]
     args.model_out.write_text(json.dumps(exported, indent=2) + "\n")
     frozen = json.loads(args.frozen_baseline.read_text())
@@ -155,6 +183,8 @@ def main():
             "frozen_baseline": metrics(y, previous_scores > old_threshold),
             "phase_6_rules": metrics(y, rule_flags),
         }
+        if boosted and name != "lightgbm":
+            report["test"][label]["lightgbm"] = metrics(y, score_export(boosted, x) > boosted["threshold"])
     print(json.dumps(report, indent=2))
 
 
