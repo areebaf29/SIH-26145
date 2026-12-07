@@ -1,0 +1,106 @@
+[
+  {
+    "observed_at": "2026-12-07T12:37:09.669639+00:00",
+    "source_ip": "10.0.2.2",
+    "destination_ip": "10.0.2.15",
+    "source_port": 56620,
+    "destination_port": 80,
+    "byte_count": 44
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.681328+00:00",
+    "source_ip": "10.0.2.15",
+    "destination_ip": "10.0.2.2",
+    "source_port": 80,
+    "destination_port": 56620,
+    "byte_count": 44
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.681380+00:00",
+    "source_ip": "10.0.2.2",
+    "destination_ip": "10.0.2.15",
+    "source_port": 56620,
+    "destination_port": 80,
+    "byte_count": 40
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.681682+00:00",
+    "source_ip": "10.0.2.2",
+    "destination_ip": "10.0.2.15",
+    "source_port": 56620,
+    "destination_port": 80,
+    "byte_count": 69
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.694791+00:00",
+    "source_ip": "10.0.2.15",
+    "destination_ip": "10.0.2.2",
+    "source_port": 80,
+    "destination_port": 56620,
+    "byte_count": 40
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.711767+00:00",
+    "source_ip": "10.0.2.15",
+    "destination_ip": "10.0.2.2",
+    "source_port": 80,
+    "destination_port": 56620,
+    "byte_count": 249
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.711878+00:00",
+    "source_ip": "10.0.2.2",
+    "destination_ip": "10.0.2.15",
+    "source_port": 56620,
+    "destination_port": 80,
+    "byte_count": 40
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.718872+00:00",
+    "source_ip": "10.0.2.15",
+    "destination_ip": "10.0.2.2",
+    "source_port": 80,
+    "destination_port": 56620,
+    "byte_count": 68
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.718932+00:00",
+    "source_ip": "10.0.2.2",
+    "destination_ip": "10.0.2.15",
+    "source_port": 56620,
+    "destination_port": 80,
+    "byte_count": 40
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.720441+00:00",
+    "source_ip": "10.0.2.15",
+    "destination_ip": "10.0.2.2",
+    "source_port": 80,
+    "destination_port": 56620,
+    "byte_count": 40
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.720509+00:00",
+    "source_ip": "10.0.2.2",
+    "destination_ip": "10.0.2.15",
+    "source_port": 56620,
+    "destination_port": 80,
+    "byte_count": 40
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.720681+00:00",
+    "source_ip": "10.0.2.2",
+    "destination_ip": "10.0.2.15",
+    "source_port": 56620,
+    "destination_port": 80,
+    "byte_count": 40
+  },
+  {
+    "observed_at": "2026-12-07T12:37:09.721319+00:00",
+    "source_ip": "10.0.2.15",
+    "destination_ip": "10.0.2.2",
+    "source_port": 80,
+    "destination_port": 56620,
+    "byte_count": 40
+  }
+]

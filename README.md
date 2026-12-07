@@ -1,5 +1,7 @@
 # 🛡️ NEXGUARD
 
+[Run the interactive Windows/Linux demo](demo/README.md) · [Watch the recorded dashboard](demo/console-demo.mp4)
+
 <div align="center">
 
 ### AI-POWERED REAL-TIME CYBERSECURITY & FORENSIC MONITORING

@@ -1,0 +1,2 @@
+# Preserve captured artifact bytes used to derive replay IDs.
+demo/peer-metadata.json -text whitespace=cr-at-eol
