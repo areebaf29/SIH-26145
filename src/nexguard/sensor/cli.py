@@ -5,6 +5,7 @@ import json
 import signal
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from hashlib import file_digest
 from time import monotonic
 from typing import TextIO
@@ -12,6 +13,7 @@ from uuid import UUID, uuid4, uuid5
 
 from nexguard.sensor.flows import FlowBuffer
 from nexguard.sensor.frames import CaptureFormatError, read_pcap
+from nexguard.sensor.heartbeat import publish
 from nexguard.sensor.live import LinuxCapture
 
 
@@ -41,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     live = modes.add_parser("live", parents=[shared], help="Receive from a Linux interface")
     live.add_argument("--interface", required=True)
     live.add_argument("--health-seconds", type=positive_int(3600), default=10)
+    live.add_argument("--heartbeat-directory", type=Path, help="Publish health snapshots in this existing enclave directory")
     live.add_argument("--duration-seconds", type=positive_int(86_400))
     return parser
 
@@ -112,6 +115,13 @@ def _live(args: argparse.Namespace, output: TextIO) -> None:
                 packets, drops = capture.read_counters()
                 kernel_packets += packets
                 kernel_drops += drops
+                if args.heartbeat_directory:
+                    scope = {k: getattr(args, k) for k in ("organization_id", "site_id", "source_id")}
+                    try:
+                        publish(args.heartbeat_directory, scope, args.health_seconds, status)
+                    except OSError as error:
+                        print(json.dumps({"kind": "heartbeat_write_error", "message": str(error)}),
+                              file=sys.stderr, flush=True)
                 _report(
                     buffer, origin, status, interface=args.interface,
                     socket_packets=kernel_packets, socket_drops=kernel_drops,

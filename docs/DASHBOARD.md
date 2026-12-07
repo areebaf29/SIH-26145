@@ -164,3 +164,24 @@ The verifier checks the chain prefix against the supplied checkpoint; without
 one it reports local verification. This is a single-enclave ledger. The UI's
 three-second polling does not guarantee notification while the browser sleeps.
 Physical one-way enforcement and site-specific thresholds require site testing.
+
+### Live sensor health
+
+For a same-host lab, create a directory with `mkdir -p .nexguard/heartbeats`,
+export `NEXGUARD_DASHBOARD_HEARTBEAT_DIRECTORY="$PWD/.nexguard/heartbeats"` before
+starting the dashboard, and append `--heartbeat-directory "$PWD/.nexguard/heartbeats"`
+to the live sensor command. Use the dashboard account's organization, site and
+source IDs. Each sensor requires its own source identity. The systemd install
+uses `/var/lib/nexguard/heartbeats` and grants the dashboard group read access.
+Run the sensor with that directory and give its service user ownership of the
+directory when running as a dedicated user. Keep the directory writable only by
+trusted sensor operators. For separate hosts, arrange one-way transfer of the
+snapshots and synchronize their clocks.
+
+All six pages display a heartbeat timestamp, last received live flow, and age
+of the last dashboard snapshot. The live sensor publishes a heartbeat every
+10 seconds by default, including during idle periods. Three missed intervals
+mark the heartbeat overdue. A graceful exit publishes a stopped state. A flow
+receipt within the last minute counts as recent. Replayed traffic does not
+refresh either indicator. A healthy heartbeat confirms the capture loop is
+running; it cannot establish that the upstream mirror is delivering packets.

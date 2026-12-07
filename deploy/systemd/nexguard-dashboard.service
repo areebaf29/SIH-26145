@@ -8,6 +8,7 @@ User=nxdash
 Group=nxdash
 WorkingDirectory=/opt/nexguard/current
 Environment=NEXGUARD_DATABASE_URL=postgresql+psycopg:///nexguard
+Environment=NEXGUARD_DASHBOARD_HEARTBEAT_DIRECTORY=/var/lib/nexguard/heartbeats
 Environment=NEXGUARD_DASHBOARD_ACCOUNTS_FILE=/etc/nexguard/accounts.json
 Environment=NEXGUARD_DASHBOARD_EVIDENCE_DIRECTORY=/var/lib/nexguard/evidence
 Environment=NEXGUARD_DASHBOARD_EVIDENCE_PUBLIC_KEY=/etc/nexguard/trusted.pem

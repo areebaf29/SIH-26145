@@ -35,6 +35,7 @@ git -c safe.directory="$checkout" archive "$release" | tar -x -C "$app"
 cd "$app"
 uv sync --locked --no-dev --no-editable --python /usr/bin/python3.12
 install -d -m 0755 "$conf" "$state"
+install -d -m 2750 -g nxdash "$state/heartbeats"
 install -d -m 0750 -g nxdash "$state/evidence"
 runuser -u postgres -- createdb nexguard
 if [[ -n $backup ]]; then

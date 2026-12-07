@@ -292,12 +292,36 @@ function ring() {
   osc.start();
   osc.stop(t + 0.4);
 }
+let snapshotStarted = null;
+function updateAge() {
+  if (snapshotStarted !== null)
+    el("data-age").textContent = Math.floor((performance.now() - snapshotStarted) / 1000) + " s";
+}
+setInterval(updateAge, 1000);
+
+function renderHealth(d) {
+  const health = d.sensor_health;
+  const flow = d.telemetry.last_live_flow;
+  const recent = flow && Date.parse(d.as_of) - Date.parse(flow) <= 60000;
+  const labels = {
+    healthy: recent ? "Healthy · receiving traffic" : "Healthy · no live receipts in 1 min",
+    stopped: "Sensor stopped",
+    overdue: "Sensor heartbeat overdue",
+    waiting: "Awaiting first heartbeat",
+    unavailable: "Heartbeat unavailable",
+    unconfigured: d.demo ? "Capture replay · no live heartbeat" : "Heartbeat not configured",
+  };
+  el("sensor-state").textContent = labels[health.status];
+  el("heartbeat-time").textContent = health.last_heartbeat ? stamp(health.last_heartbeat) : "—";
+  el("flow-time").textContent = flow ? stamp(flow) : "—";
+}
 let browsingHistory = false;
 async function refresh(manual = false) {
   const button = el("refresh");
   if (button.disabled) return;
   button.disabled = true;
   try {
+    const started = performance.now();
     const d = await api("/api/overview");
     minutes = d.minutes;
     draw();
@@ -306,6 +330,9 @@ async function refresh(manual = false) {
     show("demo", !!demo);
     if (d.telemetry.status === "unavailable" || d.alerts.status !== "available")
       throw new Error("Monitoring data unavailable.");
+    snapshotStarted = started;
+    updateAge();
+    renderHealth(d);
     el("source").textContent = d.scope.source_id;
     el("event-count").textContent = fmt(d.telemetry.event_count);
     el("alert-count").textContent = fmt(d.alerts.count);
@@ -422,6 +449,7 @@ async function refresh(manual = false) {
     el("updated").textContent = "Updated " + stamp(d.as_of);
     show("error", false);
   } catch (error) {
+    el("sensor-state").textContent = "Current health unknown";
     el("connection").textContent = "Disconnected";
     fail(error.message);
   } finally {

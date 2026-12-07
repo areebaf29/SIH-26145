@@ -24,6 +24,7 @@ from sqlalchemy import func, select, tuple_, cast, Uuid, literal, union_all
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from nexguard.sensor.heartbeat import snapshot as heartbeat_snapshot
 from nexguard.config import Settings
 from nexguard.checkpoint import read_anchor, verify_chain
 from nexguard.identity import Account, load_accounts
@@ -43,6 +44,7 @@ COUNT = Annotated[int, Field(strict=True, ge=0)]
 class DashboardSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="NEXGUARD_DASHBOARD_", hide_input_in_errors=True)
 
+    heartbeat_directory: Path | None = None
     demo_file: Path | None = None
     accounts_file: Path | None = None
     evidence_directory: Path | None = None
@@ -99,6 +101,12 @@ def telemetry_snapshot(engine: Engine, scope: dict[str, UUID], now: datetime) ->
     with engine.begin() as connection:
         connection.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         counts = dict(connection.execute(grouped).all())
+        last_live_flow = connection.scalar(
+            select(telemetry.c.received_at).where(
+                *condition, telemetry.c.origin == "passive_sensor",
+                telemetry.c.payload["event_type"].astext == "network_flow",
+            ).order_by(telemetry.c.received_at.desc()).limit(1)
+        )
         events = [dict(row) for row in connection.execute(recent).mappings()]
     hours = [
         {"start": timestamp, "events": counts.get(timestamp, 0)}
@@ -108,6 +116,7 @@ def telemetry_snapshot(engine: Engine, scope: dict[str, UUID], now: datetime) ->
         "status": "available" if events else "empty",
         "hours": hours,
         "recent_events": events,
+        "last_live_flow": last_live_flow,
         "last_received": events[0]["received_at"] if events else None,
         "event_count": sum(hour["events"] for hour in hours),
     }
@@ -245,6 +254,7 @@ def create_app() -> FastAPI:
         except SQLAlchemyError:
             alerts, minutes = {"status": "unavailable"}, []
         return {
+            "sensor_health": heartbeat_snapshot(dashboard.heartbeat_directory, scope, datetime.now(UTC)),
             "demo": demo if demo and demo["scope"] == {k: str(v) for k, v in scope.items()} else None,
             "scope": scope, "role": account.role, "as_of": now, "telemetry": database, "shadow": shadow,
             "alerts": alerts, "minutes": minutes,

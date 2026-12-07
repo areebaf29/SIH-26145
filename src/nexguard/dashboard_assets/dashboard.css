@@ -405,3 +405,8 @@ progress {
 #stages a:hover {
   border-color: var(--mint);
 }
+
+.health-strip { display: flex; flex-wrap: wrap; gap: 12px 32px; padding: 14px 0; border-bottom: 1px solid #344452; }
+.health-strip div { display: grid; gap: 4px; }
+.health-strip small { font-size: .7rem; letter-spacing: .06em; color: #9aafbf; }
+.health-strip strong, .health-strip span { font-size: .9rem; }
