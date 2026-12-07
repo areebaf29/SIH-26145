@@ -1,89 +1,191 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>NexGuard · SOC overview</title>
-  <link rel="stylesheet" href="/dashboard.css">
-  <script src="/dashboard.js" defer></script>
-</head>
-<body>
-  <header class="topbar">
-    <div class="shell topbar-inner">
-      <a class="brand" href="/" aria-label="NexGuard home"><span class="mark" aria-hidden="true">N</span>NexGuard</a>
-      <div class="topbar-context">Monitoring console</div>
-    </div>
-  </header>
-  <main class="shell">
-    <section class="page-heading" aria-labelledby="title">
-      <div>
-        <h1 id="title">SOC overview</h1>
-        <p class="scope">Source <code id="source">Loading scope…</code></p>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>NexGuard · SOC overview</title>
+    <link rel="stylesheet" href="/dashboard.css" />
+    <script src="/dashboard.js" defer></script>
+  </head>
+  <body>
+    <aside>
+      <a class="brand" href="/"><b>◈</b> NexGuard</a>
+      <div class="side-label">WORKSPACE</div>
+      <nav aria-label="Monitoring pages">
+        <a href="/">Overview</a><a href="/traffic">Network traffic</a
+        ><a href="/alerts">Threat alerts</a
+        ><a href="/timeline">Event timeline</a
+        ><a href="/integrity">Evidence integrity</a
+        ><a href="/architecture">Signal path</a>
+      </nav>
+      <div class="scopebox">
+        <small>MONITORED SOURCE</small><code id="source">Connecting…</code>
       </div>
-      <div class="refresh">
-        <span id="updated" role="status">Connecting…</span>
-        <button id="refresh" type="button">Refresh</button>
-      </div>
-    </section>
-    <p class="banner" id="error" role="alert" hidden></p>
-    <section class="summary" aria-label="Monitoring summary">
-      <article class="metric">
-        <h2>Telemetry received</h2>
-        <p class="value" id="event-count">—</p>
-        <p class="subtle">Last 24 hourly buckets</p>
-      </article>
-      <article class="metric">
-        <h2>Last source receipt</h2>
-        <p class="value receipt" id="last-received">—</p>
-        <p class="subtle" id="receipt-date">Waiting for telemetry</p>
-      </article>
-      <article class="metric">
-        <h2>Shadow windows scored</h2>
-        <p class="value" id="shadow-count">—</p>
-        <p class="subtle" id="shadow-context">Up to 12 committed intervals</p>
-      </article>
-    </section>
-    <div class="split">
-      <section class="panel" aria-labelledby="activity-title">
-        <div class="panel-heading">
-          <div><h2 id="activity-title">Telemetry activity</h2><p>Receipts by hour · UTC</p></div>
-          <span class="legend"><span aria-hidden="true"></span>Events</span>
+    </aside>
+    <main>
+      <header>
+        <span
+          >Security operations <i>/</i>
+          <strong id="crumb">Overview</strong></span
+        ><span class="live" id="connection">Connecting</span>
+      </header>
+      <div class="heading">
+        <div>
+          <h1 id="title">SOC overview</h1>
+          <p id="subtitle"></p>
         </div>
-        <p class="empty" id="activity-state">Loading telemetry…</p>
-        <div id="activity-chart" hidden>
-          <canvas id="receipts" role="img" aria-label="Hourly telemetry receipt counts"></canvas>
-          <p class="chart-labels"><span id="first-hour"></span><span id="last-hour"></span></p>
+        <div class="tools">
+          <button id="alarm" aria-pressed="false">Enable sound</button
+          ><button id="refresh">Refresh</button>
+        </div>
+      </div>
+      <p class="banner" role="alert" id="error" hidden></p>
+      <a class="notice" id="notice" role="alert" href="/alerts" hidden></a>
+      <section id="demo" class="demo" hidden>
+        <div>
+          <strong>Windows ↔ Linux lab replay</strong>
+          <p>
+            Replay labeled capture metadata, then follow the detection into its
+            evidence.
+          </p>
+        </div>
+        <button id="play">Play capture</button>
+        <div id="playback" aria-live="polite" hidden></div>
+      </section>
+      <section id="architecture" class="panel" hidden>
+        <h2>Monitoring architecture</h2>
+        <p>
+          Follow telemetry from its authorized source to a scoped forensic
+          record.
+        </p>
+        <ol id="stages"></ol>
+      </section>
+      <section id="overview" hidden>
+        <div class="metrics">
+          <a href="/traffic"
+            ><small>EVENTS RECEIVED</small><strong id="event-count">—</strong
+            ><span>Last 24 hourly buckets ↗</span></a
+          >
+          <a href="/alerts"
+            ><small>THREAT ALERTS</small><strong id="alert-count">—</strong
+            ><span>Review findings ↗</span></a
+          >
+          <a href="/timeline"
+            ><small>LAST RECEIPT · UTC</small
+            ><strong id="last-received">—</strong
+            ><span>Open timeline ↗</span></a
+          >
         </div>
       </section>
-      <section class="panel" aria-labelledby="shadow-title">
-        <div class="panel-heading"><div><h2 id="shadow-title">Detector comparison</h2><p>Shadow flags / scored windows</p></div></div>
-        <p class="empty" id="detector-state">Loading detector output…</p>
-        <ul id="detectors" class="detectors" hidden></ul>
-        <p class="alert-status">Production alerts <strong id="alert-status">—</strong></p>
+      <section class="panel" id="chart-panel" hidden>
+        <div class="row">
+          <div>
+            <h2>Traffic signal</h2>
+            <p>Flow totals by receipt minute · UTC</p>
+          </div>
+          <div class="tools">
+            <label
+              >Range
+              <select id="range">
+                <option value="60">60 min</option>
+                <option value="30">30 min</option>
+                <option value="15">15 min</option>
+              </select></label
+            ><label
+              >Measure
+              <select id="measure">
+                <option value="packets">Packets</option>
+                <option value="bytes">IP bytes</option>
+              </select></label
+            >
+          </div>
+        </div>
+        <canvas
+          id="chart"
+          role="img"
+          aria-label="Traffic totals per minute"
+        ></canvas>
+        <div class="chart-foot">
+          <span id="chart-start"></span><span id="chart-summary"></span
+          ><span id="chart-end"></span>
+        </div>
+        <p id="selected-minute" role="status" hidden></p>
       </section>
-    </div>
-    <section class="panel recent" aria-labelledby="recent-title">
-      <div class="panel-heading"><div><h2 id="recent-title">Recent telemetry</h2><p>Latest receipts for the configured source</p></div></div>
-      <p class="empty" id="recent-state">Loading recent telemetry…</p>
-      <div class="table-scroll" id="table-container" hidden>
-        <table>
-          <thead><tr><th scope="col">Event</th><th scope="col">Origin</th><th scope="col">Observed (UTC)</th><th scope="col">Received (UTC)</th></tr></thead>
-          <tbody id="events"></tbody>
-        </table>
+      <section class="panel" id="alerts-panel" hidden>
+        <div class="row">
+          <div>
+            <h2 id="alerts-title">Recent alerts</h2>
+            <p>Five-minute rule windows · ordered by detection</p>
+          </div>
+          <a id="all-alerts" href="/alerts">View all ↗</a>
+        </div>
+        <div id="alerts-list"></div>
+        <button id="older-alerts" hidden>Earlier alerts</button>
+      </section>
+      <section class="panel" id="timeline-panel" hidden>
+        <div class="row">
+          <div>
+            <h2>Telemetry receipts</h2>
+            <p>
+              Open a receipt to inspect its observation, endpoints and capture
+              origin.
+            </p>
+          </div>
+          <select aria-label="Event type" id="kind">
+            <option value="">All event types</option>
+            <option value="network_flow">Network flows</option>
+            <option value="endpoint_metrics">Endpoint metrics</option>
+            <option value="detection">Alert detections</option>
+            <option value="authentication_failure">
+              Authentication failures
+            </option>
+          </select>
+        </div>
+        <div id="events"></div>
+        <button id="older-events" hidden>Earlier receipts</button>
+      </section>
+      <section class="panel" id="stats" hidden>
+        <h2>Threat statistics</h2>
+        <p>Rule findings by classification · this source</p>
+        <div id="distribution"></div>
+      </section>
+      <section class="panel" id="models" hidden>
+        <h2>Shadow detectors</h2>
+        <div id="shadow"></div>
+      </section>
+      <section class="panel" id="chain" hidden>
+        <h2>Forensic ledger</h2>
+        <p>
+          Each alert seals its evidence fingerprints and links to the preceding
+          SHA-256 block in this source. Select a block to verify its link and
+          stored event fingerprints.
+        </p>
+        <button id="verify-chain">Verify full chain</button>
+        <p id="integrity-result" role="status"></p>
+        <div id="blocks"></div>
+      </section>
+      <section id="export-panel" class="panel" hidden>
+        <h2>Signed export</h2>
+        <a href="/api/evidence" download="evidence.zip"
+          >Download signed evidence</a
+        >
+      </section>
+      <section id="upload-panel" class="panel" hidden>
+        <h2>Offline capture summary</h2>
+        <label
+          >Classic Ethernet PCAP · 1 MiB maximum
+          <input type="file" id="capture" accept=".pcap" /></label
+        ><button id="upload">Analyze capture</button>
+        <p id="upload-result" role="status"></p>
+      </section>
+      <footer id="updated">Connecting…</footer>
+    </main>
+    <dialog id="detail">
+      <div class="row">
+        <small>INSPECTION</small><button id="close">Close</button>
       </div>
-    </section>
-    <section class="panel" id="export-panel" hidden>
-      <h2>Evidence</h2>
-      <a href="/api/evidence" download="evidence.zip">Download signed evidence</a>
-    </section>
-    <section class="panel" id="upload-panel" hidden>
-      <h2>Offline capture summary</h2>
-      <label for="capture">Classic Ethernet PCAP, up to 1 MiB</label>
-      <input type="file" id="capture" accept=".pcap">
-      <button type="button" id="upload">Analyze capture</button>
-      <p role="status" id="upload-result"></p>
-    </section>
-  </main>
-</body>
+      <div id="detail-body"></div>
+    </dialog>
+  </body>
 </html>

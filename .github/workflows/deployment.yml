@@ -1,7 +1,8 @@
 name: Deployment rehearsal
 on:
   push:
-    branches: [nexguard/phase-14-deployment]
+    branches: [nexguard/phase-14-deployment, nexguard/interactive-monitoring]
+    paths: ["deploy/**", "migrations/**", "src/**", "tests/deploy/**", ".github/workflows/deployment.yml"]
   workflow_dispatch:
 permissions:
   contents: read

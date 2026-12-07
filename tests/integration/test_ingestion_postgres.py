@@ -425,7 +425,7 @@ def test_dashboard_reads_only_configured_scope_and_shadow(pg, tmp_path, monkeypa
         assert len(overview["telemetry"]["hours"]) == 24
         assert [row["event_id"] for row in overview["telemetry"]["recent_events"]] == [payload["event_id"]]
         assert overview["shadow"]["intervals"][0]["detectors"]["phase_6_rules"]["would_flag"] == 1
-        assert overview["alerts"]["status"] == "unconfigured"
+        assert overview["alerts"]["status"] == "available"
 
         manifest.write_text(json.dumps({"version": 1, **scope, "site_id": str(uuid4())}))
         assert client.get("/api/overview", auth=auth).json()["shadow"] == {"status": "scope_mismatch"}
@@ -764,3 +764,72 @@ def test_two_organization_replay_recovery(pg, tmp_path, monkeypatch):
             assert all(row["received_at"] == receipts[index][row["event_id"]]
                        for row in rows if row["event_id"] in receipts[index])
             assert view(client, index) == size
+
+
+def test_alert_block_timeline_scope_and_integrity(pg, tmp_path, monkeypatch):
+    from nexguard.dashboard import create_app as dashboard_app
+    from nexguard.database import alert_blocks
+    from sqlalchemy import update
+
+    _, credentials, template = _credential("pcap_replay")
+    scope = {k: template[k] for k in ("organization_id", "site_id", "source_id")}
+    records = []
+    secret = secrets.token_urlsafe(32)
+    for user, org, password in (("one", scope["organization_id"], secret), ("two", str(uuid4()), secret+"2")):
+        records.append({**scope, "organization_id": org, "role": "viewer", "username": user,
+                        "token_sha256": sha256(password.encode()).hexdigest()})
+    registry = tmp_path / "accounts.json"
+    registry.write_text(json.dumps(records))
+    monkeypatch.setenv("NEXGUARD_DASHBOARD_ACCOUNTS_FILE", str(registry))
+    monkeypatch.setenv("NEXGUARD_DATABASE_URL", pg[0])
+    batch = [NetworkFlowEvent.model_validate({**template, "event_id": str(uuid4()),
+             "data": {**template["data"], "destination_port": port}}) for port in range(20)]
+    store_batch(pg[1], batch[:19])
+    auth = ("one", secret)
+    with TestClient(dashboard_app()) as client:
+        assert client.get("/api/alerts", auth=auth).json() == []
+        store_batch(pg[1], batch[19:])
+        store_batch(pg[1], batch)
+        alert, = client.get("/api/alerts", auth=auth).json()
+        assert alert["record"]["title"] == "Possible port scan"
+        assert client.get("/api/integrity",auth=auth).json()["height"] == 1
+        path = "/api/alerts/1"
+        detail = client.get(path, auth=auth).json()
+        assert detail["verified_events"] == 20 and detail["link_valid"]
+        timeline = client.get("/api/timeline", auth=auth).json()
+        assert len(timeline) == 21 and timeline[0]["payload"]["event_type"] == "detection"
+        cursor = timeline[9]
+        assert client.get("/api/timeline", params={"before": cursor["received_at"], "event_id": cursor["cursor_id"]},
+                          auth=auth).json() == timeline[10:]
+        other = ("two", secret+"2")
+        assert client.get(path, auth=other).status_code == 404
+        assert client.get("/api/events/"+str(batch[0].event_id), auth=other).status_code == 404
+        assert client.get("/api/timeline", auth=other).json() == []
+        with pg[1].begin() as conn:
+            conn.execute(update(alert_blocks).where(alert_blocks.c.source_id == batch[0].source_id)
+                         .values(previous_hash="1"*64))
+        assert client.get(path, auth=auth).json()["link_valid"] is False
+        assert client.get("/api/integrity",auth=auth).json()["valid"] is False
+
+
+def test_volume_and_authentication_failure_classifications(pg, sources):
+    from nexguard.database import alert_blocks
+
+    (token, _, endpoint), _, (_, _, flow) = sources
+    scope = {k: endpoint[k] for k in ("organization_id", "site_id", "source_id")}
+    failures = [{**scope, "schema_version":"1", "event_type":"authentication_failure", "origin":"endpoint_agent",
+                 "event_id":str(uuid4()), "observed_at":endpoint["observed_at"],
+                 "data":{"source_ip":"192.0.2.11","destination_ip":"192.0.2.20"}} for _ in range(10)]
+    with TestClient(create_app()) as client:
+        assert client.post(ENDPOINT, headers=_headers(token), json={"events": failures}).status_code == 204
+        assert client.post(ENDPOINT, headers=_headers(token), json={"events": failures}).status_code == 204
+    flows = [NetworkFlowEvent.model_validate({**flow, "event_id":str(uuid4()),
+             "data":{**flow["data"], "source_ip":f"198.51.100.{i}", "byte_count":32*1024*1024}})
+             for i in (1,2)]
+    store_batch(pg[1], flows)
+    with pg[1].connect() as conn:
+        for source, title in ((scope["source_id"], "Possible brute force"),
+                              (flow["source_id"], "Possible distributed DoS")):
+            row, = conn.execute(select(alert_blocks.c.record).where(alert_blocks.c.source_id == source)).scalars()
+            assert row["title"] == title
+            assert row["matching_records"] == len(row["evidence"])

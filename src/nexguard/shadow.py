@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import nullcontext
 from hashlib import sha256
-from math import exp, fsum, log1p
+from math import exp, fsum, isfinite, log1p
 from pathlib import Path
 from time import perf_counter_ns
 from typing import Annotated, BinaryIO, Literal, TextIO
@@ -78,6 +78,32 @@ def load_artifact(path: Path, schema: type[BaseModel]):
         raise ValueError(f"invalid {schema.__name__} artifact") from None
 
 
+def load_boosted(path: Path, expected_hash: str):
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_ARTIFACT_BYTES + 1)
+    if len(raw) > MAX_ARTIFACT_BYTES or sha256(raw).hexdigest() != expected_hash:
+        raise ValueError("LightGBM artifact size or digest mismatch")
+    obj = json.loads(raw)
+    if (obj.get("version") != 1 or obj.get("candidate") != "lightgbm" or obj.get("transform") != "log1p"
+            or obj.get("feature_names") != list(FEATURE_NAMES)):
+        raise ValueError("LightGBM feature contract mismatch")
+    threshold = float(obj["threshold"])
+    if not isfinite(threshold) or not 0 <= threshold <= 1:
+        raise ValueError("invalid LightGBM threshold")
+    try:
+        from lightgbm import Booster
+    except ImportError:
+        raise ValueError("install lightgbm==4.6.0 to enable boosted shadow scoring") from None
+    model = Booster(model_str=obj["parameters"]["booster"])
+    if model.num_feature() != len(FEATURE_NAMES):
+        raise ValueError("invalid LightGBM input dimensions")
+
+    def score(window):
+        vector = [log1p(v) for v in model_feature_vector(window)]
+        return float(model.predict([vector], num_threads=1)[0])
+    return score, threshold
+
+
 def read_windows(source: BinaryIO, *, labeled: bool) -> Iterator[tuple[FeatureWindow, bool | None]]:
     line_number = 0
     while line := source.readline(MAX_RECORD_BYTES + 1):
@@ -105,6 +131,7 @@ def score_windows(
     output: TextIO,
     *,
     labeled: bool = False,
+    boosted=None,
 ) -> dict:
     policy = RulePolicy()
     detectors = {
@@ -115,6 +142,8 @@ def score_windows(
     if candidate is not None:
         detectors["logistic_candidate"] = candidate.score
         thresholds["logistic_candidate"] = candidate.threshold
+    if boosted is not None:
+        detectors["lightgbm_candidate"], thresholds["lightgbm_candidate"] = boosted
     counts = {name: Counter() for name in detectors}
     total_ns = Counter()
     max_ns = Counter()

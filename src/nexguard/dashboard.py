@@ -15,22 +15,25 @@ from zipfile import BadZipFile, ZipFile
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Query, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_, cast, Uuid, literal, union_all
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from nexguard.config import Settings
+from nexguard.checkpoint import read_anchor, verify_chain
 from nexguard.identity import Account, load_accounts
 from nexguard.evidence import read_limited, verify_bundle
 from nexguard.campaigns import CampaignReport
 from nexguard.upload_jobs import UploadJobs
 from nexguard.database import database_engine, postgres_url, telemetry
 from nexguard.events import UtcTimestamp
+from nexguard.database import alert_blocks
+from nexguard.monitoring import alert_list, block_detail, scoped, traffic_minutes
 
 ASSETS = Path(__file__).with_name("dashboard_assets")
 WINDOW_NAME = re.compile(r"[0-9]{8}T[0-9]{6}Z\.jsonl")
@@ -40,6 +43,7 @@ COUNT = Annotated[int, Field(strict=True, ge=0)]
 class DashboardSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="NEXGUARD_DASHBOARD_", hide_input_in_errors=True)
 
+    demo_file: Path | None = None
     accounts_file: Path | None = None
     evidence_directory: Path | None = None
     evidence_public_key: Path | None = None
@@ -158,6 +162,7 @@ def create_app() -> FastAPI:
         accounts = {"operator": LegacyOperatorSettings().account()}
     else:
         accounts = load_accounts(dashboard.accounts_file)
+    demo = json.loads(dashboard.demo_file.read_text()) if dashboard.demo_file else None
     jobs = UploadJobs()
     basic_auth = HTTPBasic(auto_error=False)
 
@@ -196,6 +201,11 @@ def create_app() -> FastAPI:
         })
         return response
 
+    @app.get("/architecture", include_in_schema=False)
+    @app.get("/traffic", include_in_schema=False)
+    @app.get("/alerts", include_in_schema=False)
+    @app.get("/timeline", include_in_schema=False)
+    @app.get("/integrity", include_in_schema=False)
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(ASSETS / "index.html")
@@ -223,10 +233,88 @@ def create_app() -> FastAPI:
             shadow = shadow_snapshot(directory, scope)
         except (OSError, ValueError):
             shadow = {"status": "unavailable"}
+        try:
+            with engine.connect() as conn:
+                latest = alert_list(conn, scope, None, 6)
+                total = conn.scalar(select(func.count()).select_from(alert_blocks).where(*scoped(alert_blocks, scope)))
+                category = alert_blocks.c.record["title"].astext
+                counts = dict(conn.execute(select(category, func.count())
+                              .where(*scoped(alert_blocks, scope)).group_by(category)).all())
+                minutes = traffic_minutes(conn, scope, now)
+            alerts = {"status": "available", "count": total, "recent": latest, "categories": counts}
+        except SQLAlchemyError:
+            alerts, minutes = {"status": "unavailable"}, []
         return {
+            "demo": demo if demo and demo["scope"] == {k: str(v) for k, v in scope.items()} else None,
             "scope": scope, "role": account.role, "as_of": now, "telemetry": database, "shadow": shadow,
-            "alerts": {"status": "unconfigured"},
+            "alerts": alerts, "minutes": minutes,
         }
+
+    @app.get("/api/alerts")
+    def alerts_page(account: Annotated[Account, Depends(authenticate)], before: int | None = Query(None, ge=1)):
+        with engine.connect() as conn:
+            return alert_list(conn, account.scope(), before, 50)
+
+    @app.get("/api/alerts/{height}")
+    def alert_detail(height: int, account: Annotated[Account, Depends(authenticate)]):
+        with engine.connect() as conn:
+            result = block_detail(conn, account.scope(), height)
+        if result is None:
+            raise HTTPException(404, "Alert unavailable")
+        return result
+
+    @app.get("/api/timeline")
+    def timeline(account: Annotated[Account, Depends(authenticate)], before: UtcTimestamp | None = None,
+                 event_id: UUID | None = None, kind: Literal["network_flow", "endpoint_metrics", "authentication_failure", "detection"] | None = None):
+        if (before is None) != (event_id is None):
+            raise HTTPException(422, "Both cursor fields are required")
+        source = account.scope()
+        events = select(telemetry.c.payload, telemetry.c.received_at, telemetry.c.event_id.label("cursor_id")
+                        ).where(*scoped(telemetry, source))
+        if kind:
+            events = events.where(telemetry.c.payload["event_type"].astext == kind)
+        blocks = select(func.jsonb_build_object(
+            "event_type", literal("detection"), "height", alert_blocks.c.height,
+            "origin", alert_blocks.c.record["origin"], "title", alert_blocks.c.record["title"],
+        ).label("payload"), cast(alert_blocks.c.record["detected_at"].astext,
+                                telemetry.c.received_at.type).label("received_at"),
+            cast(func.substr(alert_blocks.c.alert_key, 1, 32), Uuid).label("cursor_id")
+        ).where(*scoped(alert_blocks, source))
+        stream = (blocks if kind == "detection" else events if kind else union_all(events, blocks)).subquery()
+        query = select(stream)
+        if before is not None:
+            query = query.where(tuple_(stream.c.received_at, stream.c.cursor_id) < tuple_(before, event_id))
+        with engine.connect() as conn:
+            return [dict(r) for r in conn.execute(query.order_by(stream.c.received_at.desc(),
+                    stream.c.cursor_id.desc()).limit(50)).mappings()]
+
+    @app.get("/api/events/{event_id}")
+    def event_detail(event_id: UUID, account: Annotated[Account, Depends(authenticate)]):
+        with engine.connect() as conn:
+            row = conn.execute(select(telemetry.c.payload, telemetry.c.received_at).where(
+                *scoped(telemetry, account.scope()), telemetry.c.event_id == event_id)).mappings().first()
+        if row is None:
+            raise HTTPException(404, "Event unavailable")
+        return dict(row)
+
+    @app.get("/api/integrity")
+    def integrity(account: Annotated[Account, Depends(authenticate)]):
+        scope = account.scope()
+        anchor = None
+        try:
+            if dashboard.evidence_directory:
+                path = (dashboard.evidence_directory / str(account.organization_id) / str(account.site_id)
+                        / f"{account.source_id}.checkpoint.json")
+                if path.exists():
+                    if not dashboard.evidence_public_key:
+                        raise ValueError("Checkpoint has no configured trust key")
+                    anchor = read_anchor(path, dashboard.evidence_public_key)
+            with engine.connect() as conn:
+                head = verify_chain(conn, scope, anchor)
+            return {"valid": True, "height": head["height"], "head": head["head"],
+                    "signed_height": anchor["height"] if anchor else None}
+        except (KeyError, TypeError, OSError, ValueError):
+            return {"valid": False, "detail": "Ledger or checkpoint verification failed"}
 
     @app.get("/api/evidence")
     def evidence(account: Annotated[Account, Depends(authenticate)]) -> Response:

@@ -90,7 +90,18 @@ class EndpointMetricsEvent(EventEnvelope):
     data: EndpointMetrics
 
 
+class AuthenticationFailure(ContractModel):
+    source_ip: IPvAnyAddress
+    destination_ip: IPvAnyAddress
+
+
+class AuthenticationFailureEvent(EventEnvelope):
+    event_type: Literal["authentication_failure"]
+    origin: Literal["endpoint_agent"]
+    data: AuthenticationFailure
+
+
 TelemetryEvent = Annotated[
-    NetworkFlowEvent | EndpointMetricsEvent, Field(discriminator="event_type")
+    NetworkFlowEvent | EndpointMetricsEvent | AuthenticationFailureEvent, Field(discriminator="event_type")
 ]
 telemetry_event_adapter = TypeAdapter(TelemetryEvent)

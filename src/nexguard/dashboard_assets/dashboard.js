@@ -1,180 +1,653 @@
 "use strict";
-
-const byId = (id) => document.getElementById(id);
-const fmt = new Intl.NumberFormat();
-const clock = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "UTC",
-});
-const dateTime = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
-});
-const friendlyTypes = { network_flow: "Network flow", endpoint_metrics: "Endpoint metrics" };
-const friendlyOrigins = { passive_sensor: "Passive sensor", pcap_replay: "Capture replay", endpoint_agent: "Endpoint agent" };
-const friendlyDetectors = {
-  phase_6_rules: "Phase 6 rules", frozen_baseline: "Frozen baseline", logistic_candidate: "Logistic candidate",
+const el = (id) => document.getElementById(id);
+let page = location.pathname;
+const pages = {
+  "/": [
+    "SOC overview",
+    "Traffic, detector output and the latest findings from your assigned source.",
+  ],
+  "/architecture": [
+    "Signal path",
+    "Collection, detection and forensic integrity for this source.",
+  ],
+  "/traffic": [
+    "Network traffic",
+    "Inspect packet volume and directional flow records.",
+  ],
+  "/alerts": [
+    "Threat alerts",
+    "Open a finding to see the threshold, time window and supporting evidence.",
+  ],
+  "/timeline": [
+    "Event timeline",
+    "Observation and receipt times for the complete source history.",
+  ],
+  "/integrity": [
+    "Evidence integrity",
+    "Inspect linked forensic records and verify their source evidence.",
+  ],
 };
-let receipts = [];
-
-function drawReceipts() {
-  const canvas = byId("receipts");
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-  if (!width || !receipts.length) return;
-  const ratio = window.devicePixelRatio || 1;
-  canvas.width = width * ratio;
-  canvas.height = height * ratio;
+const titles = {
+  network_flow: "Network flow",
+  endpoint_metrics: "Endpoint sample",
+  authentication_failure: "Failed authentication",
+};
+const stamp = (value) =>
+  new Date(value)
+    .toISOString()
+    .replace("T", " ")
+    .replace(/\.\d{3}Z$/, " UTC");
+const short = (value) => stamp(value).slice(11, 19);
+const fmt = (value) => Number(value).toLocaleString();
+const show = (id, visible) => {
+  el(id).hidden = !visible;
+};
+const make = (tag, text) => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+};
+const fail = (message) => {
+  el("error").textContent = message;
+  show("error", true);
+};
+async function api(path, options) {
+  const response = await fetch(path, { cache: "no-store", ...options });
+  if (!response.ok)
+    throw new Error("Request failed (" + response.status + ").");
+  return response.json();
+}
+let minutes = [],
+  alertCursor = null,
+  eventCursor = null,
+  lastHeight = null,
+  audio = null;
+let demo = null,
+  demoHosts = {},
+  inspection = 0,
+  eventRequest = 0,
+  alertRequest = 0;
+const presentHost = (ip) => (demoHosts[ip] ? demoHosts[ip] + " · " + ip : ip);
+const element = el("detail");
+function openDetail(title) {
+  const body = el("detail-body");
+  body.replaceChildren(make("h2", title));
+  if (!element.open) element.showModal();
+  return body;
+}
+function fields(body, entries) {
+  const list = document.createElement("dl");
+  for (const [key, value] of entries)
+    list.append(make("dt", key), make("dd", String(value)));
+  body.append(list);
+}
+function entry(container, time, title, info, click) {
+  const row = make("button", "");
+  row.className = "entry";
+  row.append(
+    make("span", time),
+    make("strong", title),
+    make("em", info + " ↗"),
+  );
+  row.onclick = () =>
+    Promise.resolve(click()).catch((error) => fail(error.message));
+  container.append(row);
+}
+const empty = (container, text) => {
+  const p = make("p", text);
+  p.className = "empty";
+  container.append(p);
+};
+async function eventDetail(id) {
+  const token = ++inspection;
+  const { payload: p, received_at: r } = await api("/api/events/" + id);
+  if (token !== inspection) return;
+  const body = openDetail(titles[p.event_type]);
+  fields(body, [
+    ["Event ID", p.event_id],
+    ["Observed", stamp(p.observed_at)],
+    ["Received", stamp(r)],
+    ["Origin", p.origin],
+    ...Object.entries(p.data).map(([k, v]) => [
+      k.replaceAll("_", " "),
+      k.endsWith("_ip") ? presentHost(v) : v,
+    ]),
+  ]);
+}
+async function alertDetail(height) {
+  const token = ++inspection;
+  const block = await api("/api/alerts/" + height);
+  if (token !== inspection) return;
+  const r = block.record,
+    body = openDetail(r.title);
+  fields(body, [
+    ["Assessment", "Rule threshold crossed · analyst review"],
+    ["Priority", r.severity],
+    ["Observed host", presentHost(r.subject)],
+    [
+      "Measurement",
+      fmt(r.value) + " " + r.unit + " (threshold " + fmt(r.threshold) + ")",
+    ],
+    ["Window", stamp(r.window_start) + " – " + short(r.window_end) + " UTC"],
+    ["Detected", stamp(r.detected_at)],
+    ["Origin", r.origin],
+    ["Ledger block", height],
+    ["Local link", block.link_valid ? "Verified" : "Verification failed"],
+    ["Matching records", r.matching_records],
+    ["Evidence verified", block.verified_events + " / " + r.evidence.length],
+    ["SHA-256", block.block_hash],
+    ["Previous block", block.previous_hash],
+  ]);
+  body.append(make("h2", "Evidence timeline"));
+  let cursor = 0;
+  function appendEvidence() {
+    for (const ref of r.evidence.slice(cursor, cursor + 50))
+      entry(body, short(ref.observed_at), ref.event_id, "Inspect event", () =>
+        eventDetail(ref.event_id),
+      );
+    cursor += 50;
+    if (cursor < r.evidence.length) {
+      const more = make("button", "More evidence");
+      body.append(more);
+      more.onclick = () => {
+        more.remove();
+        appendEvidence();
+      };
+    }
+  }
+  appendEvidence();
+}
+function alertRow(list, b) {
+  entry(
+    list,
+    short(b.record.detected_at) + " UTC",
+    b.record.title,
+    b.record.severity + " · " + presentHost(b.record.subject),
+    () => alertDetail(b.height),
+  );
+}
+async function alerts(append = false) {
+  const request = ++alertRequest;
+  const rows = await api(
+    "/api/alerts" + (append ? "?before=" + alertCursor : ""),
+  );
+  if (request !== alertRequest) return;
+  const list = el(page === "/integrity" ? "blocks" : "alerts-list");
+  if (!append) list.replaceChildren();
+  for (const row of rows) {
+    if (page === "/integrity")
+      entry(
+        list,
+        "Block " + row.height,
+        row.record.title,
+        row.block_hash.slice(0, 14),
+        () => alertDetail(row.height),
+      );
+    else alertRow(list, row);
+  }
+  if (!list.children.length)
+    empty(list, "No rule thresholds crossed in this source.");
+  alertCursor = rows.at(-1)?.height;
+  const button = el("older-alerts");
+  list.after(button);
+  show("older-alerts", rows.length === 50);
+}
+async function events(append = false) {
+  const request = ++eventRequest;
+  const params = new URLSearchParams();
+  const kind = page === "/traffic" ? "network_flow" : el("kind").value;
+  if (kind) params.set("kind", kind);
+  if (append && eventCursor) {
+    params.set("before", eventCursor.received_at);
+    params.set("event_id", eventCursor.cursor_id);
+  }
+  const rows = await api("/api/timeline?" + params);
+  if (request !== eventRequest) return;
+  const list = el("events");
+  if (!append) list.replaceChildren();
+  for (const { payload: p, received_at: r } of rows) {
+    if (p.event_type === "detection") {
+      entry(list, stamp(r), p.title, "Alert detected", () =>
+        alertDetail(p.height),
+      );
+      continue;
+    }
+    const path = p.data.source_ip
+      ? presentHost(p.data.source_ip) +
+        " → " +
+        presentHost(p.data.destination_ip)
+      : titles[p.event_type];
+    entry(list, stamp(r), path, p.origin, () => eventDetail(p.event_id));
+  }
+  if (!list.children.length) empty(list, "No matching receipts.");
+  eventCursor = rows.at(-1);
+  show("older-events", rows.length === 50);
+}
+function draw() {
+  const canvas = el("chart"),
+    width = canvas.clientWidth,
+    h = canvas.clientHeight;
+  if (!width || !h) return;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = width * dpr;
+  canvas.height = h * dpr;
   const ctx = canvas.getContext("2d");
-  ctx.scale(ratio, ratio);
-  const maximum = Math.max(1, ...receipts.map((entry) => entry.events));
-  const top = 8, bottom = height - 1, step = width / receipts.length;
-
-  ctx.strokeStyle = "#2b384b";
-  for (const fraction of [0, 1 / 3, 2 / 3, 1]) {
-    const y = bottom - (bottom - top) * fraction;
+  ctx.scale(dpr, dpr);
+  const visible = minutes.slice(-Number(el("range").value));
+  const key = el("measure").value,
+    values = visible.map((m) => m[key]);
+  const max = Math.max(2, ...values),
+    step = Math.ceil(max / 2),
+    ceiling = 2 * step;
+  const left = 55,
+    bottom = h - 12,
+    top = 14;
+  ctx.font = "11px monospace";
+  for (let i = 0; i <= 2; i++) {
+    const y = bottom - (i * (bottom - top)) / 2;
+    ctx.fillStyle = "#adc0c5";
+    ctx.fillText(
+      Intl.NumberFormat("en", { notation: "compact" }).format(i * step),
+      2,
+      y + 3,
+    );
+    ctx.strokeStyle = "#304047";
     ctx.beginPath();
-    ctx.moveTo(0, y);
+    ctx.moveTo(left, y);
     ctx.lineTo(width, y);
     ctx.stroke();
   }
-  ctx.fillStyle = "#63e3cd";
-  receipts.forEach((entry, index) => {
-    const barHeight = entry.events / maximum * (bottom - top);
-    if (barHeight) ctx.fillRect(index * step + 2, bottom - Math.max(barHeight, 2), Math.max(step - 4, 1), Math.max(barHeight, 2));
-  });
-}
-
-function statusMessage(id, message) {
-  const element = byId(id);
-  element.textContent = message;
-  element.hidden = !message;
-}
-
-function renderTelemetry(data, asOf) {
-  const ready = data.status !== "unavailable";
-  byId("event-count").textContent = ready ? fmt.format(data.event_count) : "—";
-  byId("last-received").textContent = data.last_received ? clock.format(new Date(data.last_received)) : "—";
-  const receipt = data.last_received ? new Date(data.last_received) : null;
-  const receivedRecently = receipt && new Date(asOf) - receipt <= 3_600_000;
-  byId("receipt-date").textContent = receipt
-    ? `${receipt.toISOString().slice(0, 10)} UTC · ${receivedRecently ? "Within last hour" : "Older than one hour"}`
-    : ready ? "No receipts for this source" : "Telemetry unavailable";
-
-  receipts = data.hours ?? [];
-  const hasActivity = ready && data.event_count > 0;
-  byId("activity-chart").hidden = !hasActivity;
-  statusMessage("activity-state", hasActivity ? "" : ready ? "No receipts in the displayed period." : "Telemetry is temporarily unavailable.");
-  if (hasActivity) {
-    const hour = (value) => new Date(value).toISOString().slice(11, 16);
-    byId("first-hour").textContent = hour(receipts[0].start);
-    byId("last-hour").textContent = hour(receipts.at(-1).start);
-    byId("receipts").setAttribute("aria-label", receipts.map((entry) => `${hour(entry.start)} UTC, ${entry.events} receipts`).join("; "));
-    drawReceipts();
-  }
-
-  const table = byId("events");
-  table.replaceChildren();
-  for (const event of data.recent_events ?? []) {
-    const row = table.insertRow();
-    for (const value of [
-      friendlyTypes[event.event_type] ?? event.event_type ?? "Unknown",
-      friendlyOrigins[event.origin] ?? event.origin,
-      dateTime.format(new Date(event.observed_at)),
-      dateTime.format(new Date(event.received_at)),
-    ]) row.insertCell().textContent = value;
-  }
-  byId("table-container").hidden = !table.rows.length;
-  statusMessage("recent-state", table.rows.length ? "" : ready ? "No telemetry stored for this source." : "Recent telemetry is unavailable.");
-}
-
-function renderShadow(shadow, alerts) {
-  const available = shadow.status === "available";
-  const intervals = shadow.intervals ?? [];
-  const total = intervals.reduce((sum, interval) => sum + interval.windows, 0);
-  byId("shadow-count").textContent = available ? fmt.format(total) : "—";
-  byId("shadow-context").textContent = intervals.length
-    ? `${intervals.length} intervals · Latest end ${dateTime.format(new Date(intervals[0].window_end))} UTC`
-    : "Up to 12 committed intervals";
-  byId("alert-status").textContent = alerts.status === "unconfigured" ? "No alert stream configured" : "—";
-
-  const counts = new Map();
-  for (const interval of intervals) {
-    for (const [name, detector] of Object.entries(interval.detectors)) {
-      const counter = counts.get(name) ?? { flags: 0, windows: 0 };
-      counter.flags += detector.would_flag;
-      counter.windows += interval.windows;
-      counts.set(name, counter);
+  ctx.fillStyle = "#76ead1";
+  const bar = (width - left) / Number(el("range").value);
+  values.forEach((v, i) => {
+    if (v) {
+      const size = Math.max(2, (v / ceiling) * (bottom - top));
+      ctx.fillRect(left + i * bar, bottom - size, Math.max(1, bar - 1), size);
     }
-  }
-  const list = byId("detectors");
-  list.replaceChildren();
-  for (const [name, counter] of counts) {
-    const row = document.createElement("li");
-    const label = document.createElement("span");
-    const value = document.createElement("strong");
-    label.textContent = friendlyDetectors[name] ?? name;
-    value.textContent = `${fmt.format(counter.flags)} / ${fmt.format(counter.windows)}`;
-    row.append(label, value);
-    list.append(row);
-  }
-  list.hidden = !available || total === 0 || counts.size === 0;
-  const messages = {
-    unconfigured: "No shadow output directory configured.",
-    waiting: "Waiting for committed shadow results.",
-    scope_mismatch: "The shadow output belongs to a different source.",
-    unavailable: "Shadow results are temporarily unavailable.",
-  };
-  statusMessage("detector-state", list.hidden ? messages[shadow.status] ?? "No windows scored in the displayed intervals." : "");
+  });
+  el("chart-start").textContent = minutes.length
+    ? short(visible[0].minute).slice(0, 5)
+    : "";
+  el("chart-end").textContent = minutes.length
+    ? short(minutes.at(-1).minute).slice(0, 5)
+    : "";
+  el("chart-summary").textContent = minutes.length
+    ? fmt(values.reduce((a, b) => a + b, 0)) +
+      " " +
+      key +
+      " · " +
+      el("range").value +
+      " minutes"
+    : "Data unavailable";
 }
-
-async function refresh() {
-  const button = byId("refresh");
+function ring() {
+  if (!audio || audio.state !== "running") return;
+  const osc = audio.createOscillator(),
+    gain = audio.createGain(),
+    t = audio.currentTime;
+  osc.frequency.value = 740;
+  gain.gain.setValueAtTime(0.07, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+  osc.connect(gain).connect(audio.destination);
+  osc.start();
+  osc.stop(t + 0.4);
+}
+let browsingHistory = false;
+async function refresh(manual = false) {
+  const button = el("refresh");
   if (button.disabled) return;
   button.disabled = true;
   try {
-    const response = await fetch("/api/overview", { cache: "no-store" });
-    if (!response.ok) throw new Error("Overview request failed");
-    const data = await response.json();
-    byId("source").textContent = data.scope.source_id;
-    byId("source").title = `Organization ${data.scope.organization_id} · Site ${data.scope.site_id}`;
-    byId("export-panel").hidden = data.role !== "exporter";
-    byId("upload-panel").hidden = data.role !== "uploader";
-    renderTelemetry(data.telemetry, data.as_of);
-    renderShadow(data.shadow, data.alerts);
-    statusMessage("error", "");
-    byId("updated").textContent = `Updated ${clock.format(new Date(data.as_of))} UTC`;
-  } catch {
-    statusMessage("error", "Could not refresh the overview. Values from the last successful refresh may be stale.");
-    byId("updated").textContent = "Refresh failed";
+    const d = await api("/api/overview");
+    minutes = d.minutes;
+    draw();
+    demo = d.demo;
+    demoHosts = demo?.hosts ?? {};
+    show("demo", !!demo);
+    if (d.telemetry.status === "unavailable" || d.alerts.status !== "available")
+      throw new Error("Monitoring data unavailable.");
+    el("source").textContent = d.scope.source_id;
+    el("event-count").textContent = fmt(d.telemetry.event_count);
+    el("alert-count").textContent = fmt(d.alerts.count);
+    el("last-received").textContent = d.telemetry.last_received
+      ? short(d.telemetry.last_received)
+      : "—";
+    const newest = d.alerts.recent[0];
+    if (newest && lastHeight !== null && newest.height > lastHeight) {
+      el("notice").textContent =
+        "New alert · " + newest.record.title + " · Inspect finding ↗";
+      el("notice").onclick = (e) => {
+        e.preventDefault();
+        alertDetail(newest.height).catch((err) => fail(err.message));
+      };
+      show("notice", true);
+      ring();
+    }
+    lastHeight = newest?.height ?? 0;
+    if (page === "/" || page === "/alerts") {
+      const distribution = el("distribution");
+      distribution.replaceChildren();
+      for (const [title, count] of Object.entries(d.alerts.categories).sort(
+        (a, b) => b[1] - a[1],
+      )) {
+        const line = make("div", "");
+        line.className = "distribution";
+        const bar = make("progress", "");
+        bar.max = Math.max(1, d.alerts.count);
+        bar.value = count;
+        line.append(make("span", title), bar, make("strong", String(count)));
+        distribution.append(line);
+      }
+      if (!distribution.children.length)
+        empty(distribution, "No classified activity.");
+    }
+    if (page === "/") {
+      const list = el("alerts-list");
+      list.replaceChildren();
+      d.alerts.recent.forEach((b) => alertRow(list, b));
+      if (!newest) empty(list, "No alerts recorded.");
+      const intervals = d.shadow.intervals ?? [];
+      const names = new Set(intervals.flatMap((i) => Object.keys(i.detectors)));
+      el("shadow").replaceChildren();
+      for (const name of names) {
+        const enabled = intervals.filter((i) => i.detectors[name]);
+        el("shadow").append(
+          make(
+            "p",
+            name.replaceAll("_", " ") +
+              ": " +
+              enabled.reduce((n, i) => n + i.detectors[name].would_flag, 0) +
+              " flags / " +
+              enabled.reduce((n, i) => n + i.windows, 0) +
+              " windows",
+          ),
+        );
+      }
+      if (!names.size)
+        empty(el("shadow"), "Shadow scoring · " + d.shadow.status);
+    } else if (page === "/architecture") {
+      const stages = el("stages");
+      stages.replaceChildren();
+      const stagesData = [
+        [
+          "Authorized network",
+          demo
+            ? "Windows Server ↔ Linux guest · capture replay"
+            : "Site-configured source",
+          "/traffic",
+        ],
+        [
+          "Traffic mirror / data diode",
+          "Passive receive path · physical isolation requires site verification",
+          "/traffic",
+        ],
+        [
+          "Capture & preprocessing",
+          fmt(d.telemetry.event_count) +
+            " receipts · aligned five-minute feature windows",
+          "/timeline",
+        ],
+        [
+          "Detection engine",
+          "Window rules and scoped policies · shadow models " + d.shadow.status,
+          "/",
+        ],
+        [
+          "Threat classification",
+          Object.keys(d.alerts.categories).length + " observed rule categories",
+          "/alerts",
+        ],
+        [
+          "Alerts & forensic records",
+          fmt(d.alerts.count) +
+            " sealed findings · inspect evidence and hashes",
+          "/integrity",
+        ],
+      ];
+      for (const [name, description, url] of stagesData) {
+        const li = make("li", ""),
+          a = make("a", "");
+        a.href = url;
+        a.append(make("strong", name), make("p", description));
+        li.append(a);
+        stages.append(li);
+      }
+    } else if (manual || !browsingHistory) {
+      if (page === "/traffic" || page === "/timeline") await events();
+      else await alerts();
+    }
+    show("export-panel", page === "/integrity" && d.role === "exporter");
+    show("upload-panel", page === "/traffic" && d.role === "uploader");
+    el("connection").textContent = "Live · 3s";
+    el("updated").textContent = "Updated " + stamp(d.as_of);
+    show("error", false);
+  } catch (error) {
+    el("connection").textContent = "Disconnected";
+    fail(error.message);
   } finally {
     button.disabled = false;
   }
 }
+function route() {
+  page = location.pathname;
+  browsingHistory = false;
+  alertCursor = null;
+  eventCursor = null;
+  alertRequest++;
+  eventRequest++;
+  for (const link of document.querySelectorAll("nav a")) {
+    if (link.pathname === page) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  document.title = pages[page][0] + " · NexGuard";
+  el("title").textContent = pages[page][0];
+  el("crumb").textContent = pages[page][0];
+  el("subtitle").textContent = pages[page][1];
+  show("stats", page === "/" || page === "/alerts");
+  show("architecture", page === "/architecture");
+  show("overview", page === "/");
+  show("models", page === "/");
+  show("chart-panel", page === "/" || page === "/traffic");
+  show("alerts-panel", page === "/" || page === "/alerts");
+  show("all-alerts", page === "/");
+  show("timeline-panel", page === "/traffic" || page === "/timeline");
+  show("kind", page === "/timeline");
+  show("chain", page === "/integrity");
 
-byId("upload").addEventListener("click", async () => {
-  const file = byId("capture").files[0];
-  const result = byId("upload-result");
-  if (!file || file.size > 1024 * 1024) {
-    result.textContent = "Choose a PCAP file up to 1 MiB.";
+  show("older-alerts", false);
+  show("older-events", false);
+  show("export-panel", false);
+  show("upload-panel", false);
+  refresh(true);
+}
+document.addEventListener("click", (e) => {
+  const link = e.target.closest("a[href]");
+  if (
+    !link ||
+    e.defaultPrevented ||
+    e.button !== 0 ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    e.altKey ||
+    link.origin !== location.origin ||
+    !Object.hasOwn(pages, link.pathname)
+  )
+    return;
+  e.preventDefault();
+  history.pushState({}, "", link.pathname);
+  route();
+  window.scrollTo(0, 0);
+});
+window.addEventListener("popstate", route);
+el("refresh").onclick = () => {
+  browsingHistory = false;
+  refresh(true);
+};
+el("close").onclick = () => element.close();
+el("kind").onchange = () => {
+  browsingHistory = false;
+  events().catch((e) => fail(e.message));
+};
+for (const [id, fn] of [
+  ["older-events", events],
+  ["older-alerts", alerts],
+])
+  el(id).onclick = async () => {
+    browsingHistory = true;
+    el(id).disabled = true;
+    try {
+      await fn(true);
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      el(id).disabled = false;
+    }
+  };
+el("alarm").onclick = async () => {
+  try {
+    if (!audio) {
+      audio = new AudioContext();
+      await audio.resume();
+      ring();
+      el("alarm").textContent = "Mute sound";
+    } else {
+      await audio.close();
+      audio = null;
+      el("alarm").textContent = "Enable sound";
+    }
+    el("alarm").setAttribute("aria-pressed", String(!!audio));
+  } catch (e) {
+    fail(e.message);
+  }
+};
+el("measure").onchange = el("range").onchange = () => {
+  show("selected-minute", false);
+  draw();
+};
+function chartReading(e) {
+  const visible = minutes.slice(-Number(el("range").value));
+  const canvas = el("chart"),
+    i = Math.max(
+      0,
+      Math.min(
+        visible.length - 1,
+        Math.floor(
+          ((e.offsetX - 55) / (canvas.clientWidth - 55)) * visible.length,
+        ),
+      ),
+    );
+  if (!visible[i]) return "";
+  return (
+    short(visible[i].minute) +
+    " UTC · " +
+    fmt(visible[i].packets) +
+    " packets · " +
+    fmt(visible[i].bytes) +
+    " IP bytes"
+  );
+}
+el("chart").onpointermove = (e) => (el("chart").title = chartReading(e));
+el("chart").onclick = (e) => {
+  el("selected-minute").textContent = chartReading(e);
+  show("selected-minute", true);
+};
+new ResizeObserver(draw).observe(el("chart"));
+el("upload").onclick = async () => {
+  const file = el("capture").files[0];
+  if (!file || file.size > 1048576) {
+    el("upload-result").textContent = "Choose a PCAP file up to 1 MiB.";
     return;
   }
-  byId("upload").disabled = true;
-  result.textContent = "Analyzing capture…";
+  el("upload").disabled = true;
   try {
-    const response = await fetch("/api/upload-jobs", {
-      method: "POST", headers: { "Content-Type": "application/vnd.tcpdump.pcap" }, body: file,
+    const job = await api("/api/upload-jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/vnd.tcpdump.pcap" },
+      body: file,
     });
-    const job = await response.json();
-    result.textContent = response.ok
-      ? `Processed ${job.frames} frames, including ${job.ip_frames} IP frames.`
-      : job.detail;
-  } catch {
-    result.textContent = "Could not complete the upload.";
+    el("upload-result").textContent =
+      "Processed " +
+      job.frames +
+      " frames, including " +
+      job.ip_frames +
+      " IP frames.";
+  } catch (e) {
+    el("upload-result").textContent = e.message;
   } finally {
-    byId("upload").disabled = false;
+    el("upload").disabled = false;
   }
-});
+};
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+el("play").onclick = async () => {
+  if (!demo) return;
+  const button = el("play"),
+    log = el("playback");
+  button.disabled = true;
+  log.replaceChildren();
+  show("playback", true);
+  try {
+    const blocks = await api("/api/alerts");
+    const finding = blocks.find(
+      (b) =>
+        b.record.title === "Restricted service access" &&
+        b.record.subject === demo.windows_ip,
+    );
+    const evidence = finding
+      ? await api("/api/alerts/" + finding.height)
+      : null;
+    const sealed = new Set(evidence?.record.evidence.map((e) => e.event_id));
+    let sounded = false;
+    for (const id of demo.event_ids) {
+      const { payload: p } = await api("/api/events/" + id);
+      entry(
+        log,
+        short(p.observed_at),
+        presentHost(p.data.source_ip) +
+          " → " +
+          presentHost(p.data.destination_ip),
+        p.data.byte_count + " IP bytes",
+        () => eventDetail(id),
+      );
+      if (!sounded && sealed.has(id)) {
+        sounded = true;
+        ring();
+        entry(
+          log,
+          "Replay alarm",
+          finding.record.title,
+          "Inspect evidence",
+          () => alertDetail(finding.height),
+        );
+      }
+      await wait(420);
+    }
+  } catch (e) {
+    fail(e.message);
+  } finally {
+    button.disabled = false;
+  }
+};
+route();
+window.setInterval(() => {
+  if (!document.hidden || audio) refresh();
+}, 3000);
 
-byId("refresh").addEventListener("click", refresh);
-new ResizeObserver(drawReceipts).observe(byId("receipts"));
-refresh();
-window.setInterval(refresh, 30_000);
+el("verify-chain").onclick = async () => {
+  const button = el("verify-chain");
+  button.disabled = true;
+  try {
+    const r = await api("/api/integrity");
+    el("integrity-result").textContent = r.valid
+      ? r.height +
+        " linked blocks verified · " +
+        (r.signed_height
+          ? "Signed checkpoint at block " + r.signed_height
+          : "Local verification only")
+      : r.detail;
+  } catch (error) {
+    fail(error.message);
+  } finally {
+    button.disabled = false;
+  }
+};

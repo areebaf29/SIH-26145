@@ -59,8 +59,8 @@ REVOKE ALL ON DATABASE nexguard FROM PUBLIC;
 GRANT CONNECT ON DATABASE nexguard TO nxingest, nxdash;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO nxingest, nxdash;
-GRANT SELECT, INSERT ON telemetry_events TO nxingest;
-GRANT SELECT ON telemetry_events TO nxdash;
+GRANT SELECT, INSERT ON telemetry_events, alert_blocks TO nxingest;
+GRANT SELECT ON telemetry_events, alert_blocks TO nxdash;
 SQL
 ln -s "$app" /opt/nexguard/current
 for unit in deploy/systemd/*; do install -m 0644 "$unit" /etc/systemd/system/; done

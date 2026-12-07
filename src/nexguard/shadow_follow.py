@@ -21,7 +21,7 @@ from nexguard.config import Settings
 from nexguard.database import database_engine, postgres_url
 from nexguard.feature_export import read_flow_events, utc_time
 from nexguard.features import feature_windows, window_start
-from nexguard.shadow import FrozenBaseline, LogisticCandidate, load_artifact, score_windows
+from nexguard.shadow import FrozenBaseline, LogisticCandidate, load_artifact, load_boosted, score_windows
 
 WINDOW = timedelta(minutes=5)
 
@@ -56,6 +56,10 @@ def follow(args: argparse.Namespace, stop: Event) -> None:
             raise ValueError("candidate hash does not match the requested artifact")
         model_hashes["logistic_candidate"] = digest
 
+    boosted = None
+    if args.lightgbm:
+        boosted = load_boosted(args.lightgbm, args.lightgbm_sha256)
+        model_hashes["lightgbm_candidate"] = args.lightgbm_sha256
     settings = Settings()
     if settings.database_url is None:
         raise ValueError("set NEXGUARD_DATABASE_URL before following windows")
@@ -103,7 +107,7 @@ def follow(args: argparse.Namespace, stop: Event) -> None:
                 ) as events:
                     summary = score_windows(
                         ((window, None) for window in feature_windows(events, WINDOW)),
-                        baseline, candidate, model_hashes, output,
+                        baseline, candidate, model_hashes, output, boosted=boosted,
                     )
                     summary.update(
                         window_start=cursor.isoformat(), window_end=end.isoformat(),
@@ -136,7 +140,11 @@ def main() -> int:
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--candidate-sha256", help="expected SHA-256 of the shadow candidate")
+    parser.add_argument("--lightgbm", type=Path)
+    parser.add_argument("--lightgbm-sha256")
     args = parser.parse_args()
+    if bool(args.lightgbm) != bool(args.lightgbm_sha256):
+        parser.error("supply the LightGBM model and its expected hash together")
     if os.name != "posix":
         parser.error("the follower needs POSIX local filesystem locks")
     if args.settle_seconds < 0:

@@ -1,12 +1,12 @@
-# Phase 9 SOC dashboard
+# NexGuard monitoring dashboard
 
-The dashboard is a read-only, loopback application for the monitoring enclave.
-It uses one organization, site, and source scope selected at launch. The
+The dashboard reads scoped telemetry inside the monitoring enclave.
+Each account is assigned one organization, site and source. The
 ingestion API is a separate process. Use a PostgreSQL account with permission
 to read telemetry and give the dashboard process read access to its own shadow
 output directory.
 
-Apply the new receipt index migration using the database migration account.
+Apply the database migrations using the database migration account.
 
 ```sh
 uv run --locked alembic upgrade head
@@ -29,18 +29,16 @@ uv run --locked uvicorn nexguard.dashboard:create_app --factory --host 127.0.0.1
 
 Open `http://127.0.0.1:8101/` from inside the enclave and sign in as
 `operator` with the configured password. Keep this Basic-authenticated HTTP
-listener on loopback. The shell and API refresh from stored data every 30
+listener on loopback. The shell and API refresh from stored data every three
 seconds and support a manual refresh.
 
 Telemetry activity counts database receipts in the current UTC hour and 23
-earlier hourly buckets. The recent table gives observation and receipt times
-for the latest 12 records. The last-receipt card reports data freshness. A
+earlier hourly buckets. The timeline pages through observation and receipt details. The last-receipt card reports data freshness. A
 source can be quiet while its collector is running.
 
 Detector totals read the latest 12 committed Phase 8 summaries for the
 configured source. Each denominator counts only intervals where that detector
-was enabled. Shadow flags are review signals, and the production alert area
-has an explicit unconfigured state. Empty telemetry, unsettled shadow output,
+was enabled. Shadow flags are review signals. Receiver rule findings populate the alert ledger. Empty telemetry, unsettled shadow output,
 scope mismatches and temporary failures have distinct readouts.
 
 ## Phase 12 multi-user setup on Linux
@@ -117,3 +115,52 @@ clears them. Use one application worker. Application-level scope checks,
 a shared OS identity for the child process and operator-managed provisioning
 are lab boundaries. Production isolation qualification, identity lifecycle and
 multi-instance qualification remain open.
+
+## Interactive monitoring console
+
+The current console has Overview, Network traffic, Threat alerts, Event timeline,
+Evidence integrity and Signal path views. Overview polls every three seconds.
+Select a graph interval and unit, open a minute or receipt, or follow a finding
+to its evidence. The timeline includes both telemetry receipts and detections,
+with keyset pagination through all retained records. Enable sound in the
+browser for an audible notification on newly observed findings. Paging
+through history pauses list replacement; Refresh returns to the newest page.
+
+Upgrade the schema with `uv run --locked alembic upgrade head`. On an existing
+Phase 14 system, the database administrator must also run:
+
+```sql
+GRANT SELECT, INSERT ON alert_blocks TO nxingest;
+GRANT SELECT ON alert_blocks TO nxdash;
+```
+
+The receiver inserts telemetry and first-crossing findings in one transaction.
+Duplicate deliveries preserve both the original receipt and alert. New input
+evaluates its affected five-minute observation windows; migration alone does
+not scan the entire historical database. The detectors distinguish many
+destination ports, many destination addresses, concentrated incoming volume
+(64 MiB per five minutes), and repeated authentication failures (10 reports
+from a source). Multiple source addresses contributing to a volume finding
+produce a possible distributed DoS finding. These are rule-based hypotheses.
+Brute-force evidence requires authorized endpoint reports with event type
+`authentication_failure` and source and destination IPs; the basic metrics
+agent does not collect OS sign-in logs. No payload inspection is required.
+
+An optional site policy highlights traffic to a restricted TCP service. Set
+`NEXGUARD_RESTRICTED_TCP_SCOPE` to the exact organization/site/source UUIDs
+joined by slashes, `NEXGUARD_RESTRICTED_TCP_DESTINATION` to the destination IP
+and `NEXGUARD_RESTRICTED_TCP_PORT` to the service port in the receiver.
+For each finding the database preserves the measurement, threshold, source
+scope, timestamps and fingerprints for up to 512 contributing records.
+The detail page reports both total matches and the verified evidence count.
+
+The source ledger links append-only blocks by SHA-256. Use **Verify full
+chain** to check history. On a separate trusted signing system run
+`python -m nexguard.checkpoint --organization-id UUID --site-id UUID --source-id UUID --private-key KEY --output HEAD`
+with read-only database access. Publish HEAD beside the scope's evidence ZIP
+as SOURCE_UUID.checkpoint.json. Configure the separately trusted Ed25519
+public key and retain a copy of the signed checkpoint outside the database.
+The verifier checks the chain prefix against the supplied checkpoint; without
+one it reports local verification. This is a single-enclave ledger. The UI's
+three-second polling does not guarantee notification while the browser sleeps.
+Physical one-way enforcement and site-specific thresholds require site testing.

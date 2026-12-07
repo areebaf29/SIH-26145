@@ -177,3 +177,9 @@
 
 - Added the planned LightGBM classifier to the offline candidate comparison. Trained on the original 6,430 IoT-23 windows and ranked on 1,667 validation windows. The [report and reproduction command](../dataset/phase7/README.md#lightgbm-follow-up) document the model settings and test slices.
 - Repeated expanded training and compared the booster artifact and metrics byte-for-byte. Re-ran the original two-candidate training and reproduced its archived metrics and winner artifact. Logistic regression remains first on validation recall. LightGBM's 84.0% benign false-positive rate on the previously examined external slice keeps it research-only. Evaluate on a new site before considering operational use.
+
+## Architecture follow-up · Interactive monitoring and forensic alerts
+
+- Implemented six scoped console views, three-second refresh, packet/byte chart scales, filterable and paginated event history, threshold evidence, and opt-in browser sound. The authenticated receiver now commits its threshold findings and their hash-linked forensic records atomically with telemetry. Independently signed checkpoints can validate the retained ledger prefix. LightGBM and logistic model output are available for shadow comparison.
+- Chromium exercised page navigation, a newly ingested finding triggering the notification and Web Audio oscillator, event drilldown, chart units/range, timeline filtering and checkpoint verification on an isolated test scope. PostgreSQL tests cover duplicate deliveries, cross-scope requests, classification thresholds, evidence fingerprints and modified ledger records.
+- See [the console guide](DASHBOARD.md#interactive-monitoring-console) and [peer demo instructions](../demo/README.md). Model findings remain research signals. Physical diode verification and operating-system authentication log collection require site integration.

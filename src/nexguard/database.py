@@ -1,13 +1,13 @@
 """PostgreSQL configuration and atomic append-only telemetry storage."""
 
 from sqlalchemy import (
-    Column, DateTime, Index, MetaData, String, Table, Uuid, create_engine, func, select,
+    Column, DateTime, Index, MetaData, String, Table, Uuid, Integer, text, create_engine, func, select,
 )
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.engine import Engine, URL, make_url
 from sqlalchemy.exc import ArgumentError
 
-from nexguard.events import EndpointMetricsEvent, NetworkFlowEvent
+from nexguard.events import AuthenticationFailureEvent, EndpointMetricsEvent, NetworkFlowEvent
 
 metadata = MetaData()
 telemetry = Table(
@@ -43,6 +43,19 @@ Index(
 )
 
 
+alert_blocks = Table(
+    "alert_blocks", metadata,
+    *(Column(k, Uuid, primary_key=True) for k in ("organization_id", "site_id", "source_id")),
+    Column("height", Integer, primary_key=True),
+    Column("alert_key", String(64), nullable=False),
+    Column("previous_hash", String(64), nullable=False),
+    Column("block_hash", String(64), nullable=False),
+    Column("record", JSONB, nullable=False),
+)
+Index("uq_alert_key", alert_blocks.c.organization_id, alert_blocks.c.site_id,
+      alert_blocks.c.source_id, alert_blocks.c.alert_key, unique=True)
+
+
 def postgres_url(value: str) -> URL:
     try:
         url = make_url(value)
@@ -71,7 +84,7 @@ class BatchConflict(ValueError):
     """The source reused an event ID for a different payload."""
 
 
-def store_batch(engine: Engine, events: list[EndpointMetricsEvent] | list[NetworkFlowEvent]) -> None:
+def store_batch(engine: Engine, events: list[EndpointMetricsEvent | AuthenticationFailureEvent] | list[NetworkFlowEvent]) -> None:
     """Store a nonempty, single-scope batch after source authorization."""
     by_id = {}
     for event in events:
@@ -97,9 +110,12 @@ def store_batch(engine: Engine, events: list[EndpointMetricsEvent] | list[Networ
 
     scope = events[0]
     with engine.begin() as conn:
-        conn.execute(insert(telemetry).values(rows).on_conflict_do_nothing(
+        from nexguard.monitoring import detect_batch
+        scope_key = "/".join(str(getattr(scope, k)) for k in ("organization_id", "site_id", "source_id"))
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": scope_key})
+        inserted = conn.execute(insert(telemetry).values(rows).on_conflict_do_nothing(
             index_elements=list(telemetry.primary_key.columns),
-        ))
+        ).returning(telemetry.c.event_id)).scalars().all()
         existing = dict(conn.execute(select(telemetry.c.event_id, telemetry.c.payload).where(
             telemetry.c.organization_id == scope.organization_id,
             telemetry.c.site_id == scope.site_id,
@@ -108,3 +124,5 @@ def store_batch(engine: Engine, events: list[EndpointMetricsEvent] | list[Networ
         )).all())
         if existing != payloads:
             raise BatchConflict
+        if inserted:
+            detect_batch(conn, [by_id[event_id] for event_id in inserted])

@@ -14,7 +14,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from nexguard.database import BatchConflict, store_batch
-from nexguard.events import EndpointMetricsEvent, NetworkFlowEvent
+from nexguard.events import AuthenticationFailureEvent, EndpointMetricsEvent, NetworkFlowEvent
 
 MAX_BATCH_EVENTS = 200
 MAX_BATCH_BYTES = 256 * 1024
@@ -36,7 +36,7 @@ class SourceCredential(BaseModel):
     def path(self) -> Literal["endpoint", "passive"]:
         return "endpoint" if self.origin == "endpoint_agent" else "passive"
 
-    def allows(self, event: EndpointMetricsEvent | NetworkFlowEvent) -> bool:
+    def allows(self, event: AuthenticationFailureEvent | EndpointMetricsEvent | NetworkFlowEvent) -> bool:
         return (event.organization_id, event.site_id, event.source_id, event.origin) == (
             self.organization_id, self.site_id, self.source_id, self.origin,
         )
@@ -44,7 +44,7 @@ class SourceCredential(BaseModel):
 
 class EndpointBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    events: Annotated[list[EndpointMetricsEvent], Field(min_length=1, max_length=MAX_BATCH_EVENTS)]
+    events: Annotated[list[EndpointMetricsEvent | AuthenticationFailureEvent], Field(min_length=1, max_length=MAX_BATCH_EVENTS)]
 
 
 class PassiveBatch(BaseModel):
