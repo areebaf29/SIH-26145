@@ -833,3 +833,75 @@ def test_volume_and_authentication_failure_classifications(pg, sources):
             row, = conn.execute(select(alert_blocks.c.record).where(alert_blocks.c.source_id == source)).scalars()
             assert row["title"] == title
             assert row["matching_records"] == len(row["evidence"])
+
+
+@pytest.mark.parametrize("split", [True, False])
+def test_signin_sources_window_boundary_and_notification(pg, sources, split, tmp_path, monkeypatch):
+    import io
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from uuid import UUID
+
+    from nexguard.agent.signins import forward, journal_rows, windows_rows
+    from nexguard.delivery import Delivery
+    from nexguard.notify import main as notify
+
+    (token, _, endpoint), _, _ = sources
+    scope = {k: UUID(endpoint[k]) for k in ("organization_id", "site_id", "source_id")}
+    mid = datetime(2026, 1, 1, 0, 5, tzinfo=UTC)
+    first = mid - timedelta(seconds=1) if split else mid
+    last = mid + timedelta(seconds=1)
+    journal = [dict(_COMM="sshd", MESSAGE="Failed password for example from 192.0.2.9 port 54321 ssh2",
+                    __CURSOR=str(i), __REALTIME_TIMESTAMP=str(int(first.timestamp()) * 1000000)) for i in range(5)]
+    xml = "<Events>" + "".join(
+        f'<Event><System><Channel>Security</Channel><Provider Name="Microsoft-Windows-Security-Auditing"/>'
+        f'<EventID>4625</EventID><EventRecordID>{i}</EventRecordID><TimeCreated SystemTime="{last.isoformat()}"/>'
+        '</System><EventData><Data Name="IpAddress">192.0.2.9</Data></EventData></Event>' for i in range(5)
+    ) + "</Events>"
+    with _live_api() as url:
+        for _ in range(2):
+            for name, rows in (("linux", journal_rows(map(json.dumps, journal))),
+                               ("windows", windows_rows(io.BytesIO(xml.encode())))):
+                forward(rows, scope, name, "192.0.2.10", mid - timedelta(minutes=5),
+                        mid + timedelta(minutes=5), Delivery(url + ENDPOINT, token))
+    from nexguard.database import alert_blocks
+    with pg[1].connect() as conn:
+        alert, = conn.execute(select(alert_blocks.c.record).where(
+            alert_blocks.c.source_id == scope["source_id"])).scalars()
+    assert alert["title"] == "Possible brute force" and len(alert["evidence"]) == 10
+
+    ids, attempts = set(), []
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            key = self.headers["Idempotency-Key"]
+            assert key == body["notification_id"] and body["scope"] == {k: str(v) for k,v in scope.items()}
+            ids.add(key)
+            attempts.append(key)
+            # Simulate an outage after the recipient durably recorded the notice.
+            self.send_response(503 if len(attempts) == 1 else 204)
+            self.end_headers()
+
+    receiver = HTTPServer(("127.0.0.1", 0), Receiver)
+    thread = Thread(target=receiver.serve_forever, daemon=True)
+    thread.start()
+    try:
+        state = tmp_path / "notify.db"
+        base = ["notify", "--state", str(state)]
+        monkeypatch.setenv("NEXGUARD_NOTIFY_TOKEN", "lab-token")
+        cmd = base + ["run", "--once", "--receiver", f"http://127.0.0.1:{receiver.server_port}/alert"]
+        for key, value in scope.items():
+            cmd.extend(["--" + key.replace("_", "-"), str(value)])
+        monkeypatch.setattr(sys, "argv", cmd)
+        assert notify() == 1
+        assert notify() == 0
+        assert notify() == 0
+        assert len(ids) == 1 and len(attempts) == 2
+        monkeypatch.setattr(sys, "argv", base + ["ack", next(iter(ids))])
+        assert notify() == 0
+        import sqlite3
+        with sqlite3.connect(state) as db:
+            assert db.execute("SELECT count(*) FROM deliveries WHERE ack_at IS NOT NULL").fetchone() == (1,)
+    finally:
+        receiver.shutdown()
+        receiver.server_close()
+        thread.join()

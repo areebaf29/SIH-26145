@@ -7,7 +7,7 @@ from hashlib import sha256
 from itertools import batched
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import DateTime, func, select
 from nexguard.database import alert_blocks, telemetry
 from nexguard.rules import RulePolicy
 
@@ -38,8 +38,11 @@ def detect_batch(conn, events):
         start = event.observed_at.replace(
             minute=event.observed_at.minute // 5 * 5, second=0, microsecond=0
         )
-        groups.add((start, event.origin, event.event_type))
-    for start, origin, kind in sorted(groups):
+        groups.add((False, start, event.origin, event.event_type))
+        half = WINDOW / 2
+        offset_start = start + half if event.observed_at >= start + half else start - half
+        groups.add((True, offset_start, event.origin, event.event_type))
+    for offset, start, origin, kind in sorted(groups):
         base = [
             *scoped(telemetry, scope),
             telemetry.c.origin == origin,
@@ -111,6 +114,8 @@ def detect_batch(conn, events):
                 )
             )
         for title, severity, host, measure, threshold, unit, source_count in checks:
+            if offset and title == "Restricted service access":
+                continue
             conditions = list(base)
             if title == "Restricted service access":
                 conditions.extend(
@@ -131,6 +136,11 @@ def detect_batch(conn, events):
                 .having(measure >= threshold)
                 .order_by(host)
             )
+            if offset:
+                # An offset finding covers a crossing that neither half detects alone.
+                midpoint = start + WINDOW / 2
+                for side in (telemetry.c.observed_at < midpoint, telemetry.c.observed_at >= midpoint):
+                    query = query.having(func.coalesce(measure.filter(side), 0) < threshold)
             for row in conn.execute(query):
                 subject, value = row[:2]
                 label = (
@@ -145,6 +155,15 @@ def detect_batch(conn, events):
                         *condition, alert_blocks.c.alert_key == key
                     )
                 ):
+                    continue
+                # Neighboring overlapping windows can describe the same incident.
+                record_data = alert_blocks.c.record
+                if conn.scalar(select(alert_blocks.c.height).where(
+                    *condition, record_data["origin"].astext == origin,
+                    record_data["title"].astext == label, record_data["subject"].astext == subject,
+                    record_data["window_start"].astext.cast(DateTime(timezone=True)) < start + WINDOW,
+                    record_data["window_end"].astext.cast(DateTime(timezone=True)) > start,
+                ).limit(1)):
                     continue
                 evidence = conn.execute(
                     select(

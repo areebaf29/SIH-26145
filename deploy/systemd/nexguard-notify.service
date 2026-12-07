@@ -1,0 +1,22 @@
+[Unit]
+Description=NexGuard scoped alert notification worker
+After=postgresql.service network-online.target
+
+[Service]
+User=nxnotify
+Group=nxnotify
+Environment=NEXGUARD_DATABASE_URL=postgresql+psycopg:///nexguard
+EnvironmentFile=/etc/nexguard/notify.env
+StateDirectory=nexguard-notify
+StateDirectoryMode=0700
+ExecStart=/opt/nexguard/current/.venv/bin/python -m nexguard.notify --state /var/lib/nexguard-notify/state.db run --organization-id ${ORGANIZATION_ID} --site-id ${SITE_ID} --source-id ${SOURCE_ID} --receiver ${NOTIFY_URL}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

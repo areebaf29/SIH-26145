@@ -185,3 +185,5 @@ mark the heartbeat overdue. A graceful exit publishes a stopped state. A flow
 receipt within the last minute counts as recent. Replayed traffic does not
 refresh either indicator. A healthy heartbeat confirms the capture loop is
 running; it cannot establish that the upstream mirror is delivering packets.
+
+For server-side notification delivery, incident acknowledgement, optional Windows/Linux sign-in evidence and overlapping rule windows, see the [monitoring pilot](PILOT.md).

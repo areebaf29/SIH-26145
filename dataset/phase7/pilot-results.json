@@ -1,0 +1,88 @@
+{
+  "loopback": {
+    "provenance": "New controlled IPv4 UDP loopback exchange. Application-observed receipts converted to header metadata. All traffic in the fixture was benign.",
+    "coverage_start": "2026-12-07T21:42:50.775738+00:00",
+    "coverage_end": "2026-12-07T21:47:51.100504+00:00",
+    "monitored_seconds": 300.324766,
+    "feature_windows": 2,
+    "artifact_sha256": {
+      "frozen_baseline": "c1b86df61166db3f03bde1a236ef18f6f128c644d163e0dd72af1f833a47d54d",
+      "logistic_candidate": "1b231bb6ed94971e92796057355ea1dd092ce4dd355258b4bd83affd18f88a12",
+      "lightgbm_candidate": "0e8db668cf889094c8c9d892c5ed0ea0f10acf9f6879c05cffb3ab23e671e47c"
+    },
+    "detectors": {
+      "phase_6_rules": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 2,
+        "fn": 0,
+        "false_flags_per_sensor_day": null
+      },
+      "frozen_baseline": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 2,
+        "fn": 0,
+        "false_flags_per_sensor_day": null
+      },
+      "logistic_candidate": {
+        "tp": 0,
+        "fp": 2,
+        "tn": 0,
+        "fn": 0,
+        "false_flags_per_sensor_day": null
+      },
+      "lightgbm_candidate": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 2,
+        "fn": 0,
+        "false_flags_per_sensor_day": null
+      }
+    },
+    "datagrams": 301,
+    "flow_records": 61
+  },
+  "friday": {
+    "provenance": "CICIDS2017 Friday capture, two complete five-minute intervals. Archived independent flow labels, previously used for baseline evaluation.",
+    "coverage_start": "2017-07-07T13:00:00+00:00",
+    "coverage_end": "2017-07-07T13:10:00+00:00",
+    "monitored_seconds": 600.0,
+    "feature_windows": 1227,
+    "artifact_sha256": {
+      "frozen_baseline": "c1b86df61166db3f03bde1a236ef18f6f128c644d163e0dd72af1f833a47d54d",
+      "logistic_candidate": "1b231bb6ed94971e92796057355ea1dd092ce4dd355258b4bd83affd18f88a12",
+      "lightgbm_candidate": "0e8db668cf889094c8c9d892c5ed0ea0f10acf9f6879c05cffb3ab23e671e47c"
+    },
+    "detectors": {
+      "phase_6_rules": {
+        "tp": 4,
+        "fp": 41,
+        "tn": 1181,
+        "fn": 1,
+        "false_flags_per_sensor_day": null
+      },
+      "frozen_baseline": {
+        "tp": 3,
+        "fp": 57,
+        "tn": 1165,
+        "fn": 2,
+        "false_flags_per_sensor_day": null
+      },
+      "logistic_candidate": {
+        "tp": 5,
+        "fp": 1151,
+        "tn": 71,
+        "fn": 0,
+        "false_flags_per_sensor_day": null
+      },
+      "lightgbm_candidate": {
+        "tp": 5,
+        "fp": 1039,
+        "tn": 183,
+        "fn": 0,
+        "false_flags_per_sensor_day": null
+      }
+    }
+  }
+}

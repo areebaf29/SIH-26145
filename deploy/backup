@@ -6,6 +6,17 @@ dest=$(realpath -m "$1")
 [[ ! -e $dest ]]
 stage=$(mktemp -d "$(dirname "$dest")/.nexguard-backup.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
+# Snapshot delivery progress first so restored cursors cannot be ahead of the ledger.
+if [[ -f /var/lib/nexguard-notify/state.db ]]; then
+    python3 - "$stage/notify.db" <<'PYTHON'
+import sqlite3
+import sys
+
+with sqlite3.connect("file:/var/lib/nexguard-notify/state.db?mode=ro", uri=True) as source:
+    with sqlite3.connect(sys.argv[1]) as destination:
+        source.backup(destination)
+PYTHON
+fi
 runuser -u postgres -- pg_dump --format=custom --no-owner --no-privileges nexguard > "$stage/database.dump"
 cp /etc/nexguard/{accounts,sources}.json "$stage/"
 if [[ -f /etc/nexguard/trusted.pem ]]; then cp /etc/nexguard/trusted.pem "$stage/"; fi

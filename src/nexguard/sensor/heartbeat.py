@@ -32,7 +32,7 @@ def publish(directory: Path, scope: dict, interval: int, status: str):
     try:
         with stream:
             stream.write(record.model_dump_json().encode("utf-8"))
-            os.fchmod(stream.fileno(), 0o640)
+        path.chmod(0o640)
         os.replace(path, heartbeat_path(directory, scope))
     finally:
         path.unlink(missing_ok=True)

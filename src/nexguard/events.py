@@ -95,10 +95,15 @@ class AuthenticationFailure(ContractModel):
     destination_ip: IPvAnyAddress
 
 
+class LoggedAuthenticationFailure(AuthenticationFailure):
+    audit_source: Literal["linux_sshd_journal", "windows_security_4625"]
+    audit_record: Annotated[str, Field(min_length=1, max_length=2048)]
+
+
 class AuthenticationFailureEvent(EventEnvelope):
     event_type: Literal["authentication_failure"]
     origin: Literal["endpoint_agent"]
-    data: AuthenticationFailure
+    data: LoggedAuthenticationFailure | AuthenticationFailure
 
 
 TelemetryEvent = Annotated[

@@ -21,7 +21,7 @@ if [[ -e $conf ]] || runuser -u postgres -- psql -XAt -d postgres -c "SELECT 1 F
     echo "Install requires a fresh NexGuard host. Existing configuration or database found." >&2
     exit 1
 fi
-for role in nxingest nxdash; do
+for role in nxingest nxdash nxnotify; do
     if ! id "$role" >/dev/null 2>&1; then useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$role"; fi
     if ! runuser -u postgres -- psql -XAt -c "SELECT 1 FROM pg_roles WHERE rolname='$role'" | grep -qx 1; then
         runuser -u postgres -- createuser "$role"
@@ -45,6 +45,10 @@ if [[ -n $backup ]]; then
     cp -R "$backup/evidence/." "$state/evidence/"
     chown -R root:nxdash "$state/evidence"
     chmod -R u=rwX,g=rX,o= "$state/evidence"
+    if [[ -f $backup/notify.db ]]; then
+        install -d -m 0700 -o nxnotify -g nxnotify "/var/lib/nexguard-notify"
+        install -m 0600 -o nxnotify -g nxnotify "$backup/notify.db" "/var/lib/nexguard-notify/state.db"
+    fi
     if [[ -f $backup/trusted.pem ]]; then install -m 0644 "$backup/trusted.pem" "$conf/trusted.pem"; fi
 else
     umask 077
@@ -57,11 +61,12 @@ fi
 runuser -u postgres -- env NEXGUARD_DATABASE_URL=postgresql+psycopg:///nexguard "$app/.venv/bin/alembic" upgrade head
 runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d nexguard <<'SQL'
 REVOKE ALL ON DATABASE nexguard FROM PUBLIC;
-GRANT CONNECT ON DATABASE nexguard TO nxingest, nxdash;
+GRANT CONNECT ON DATABASE nexguard TO nxingest, nxdash, nxnotify;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO nxingest, nxdash;
+GRANT USAGE ON SCHEMA public TO nxingest, nxdash, nxnotify;
 GRANT SELECT, INSERT ON telemetry_events, alert_blocks TO nxingest;
 GRANT SELECT ON telemetry_events, alert_blocks TO nxdash;
+GRANT SELECT ON alert_blocks TO nxnotify;
 SQL
 ln -s "$app" /opt/nexguard/current
 for unit in deploy/systemd/*; do install -m 0644 "$unit" /etc/systemd/system/; done

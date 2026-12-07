@@ -50,10 +50,14 @@ class Delivery:
 
     def post(self, events: Iterable[str]) -> int | None:
         body = ('{"events":[' + ",".join(events) + "]}").encode()
+        return self.send_json(body)
+
+    def send_json(self, body: bytes, *, headers: dict | None = None) -> int | None:
         request = Request(
             self._url,
             data=body,
             headers={
+                **(headers or {}),
                 "Authorization": f"Bearer {self._token}",
                 "Content-Type": "application/json",
             },
