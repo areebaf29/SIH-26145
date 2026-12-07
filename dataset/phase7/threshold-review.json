@@ -1,0 +1,131 @@
+{
+  "model_sha256": "0e8db668cf889094c8c9d892c5ed0ea0f10acf9f6879c05cffb3ab23e671e47c",
+  "feature_file_sha256": {
+    "train": [
+      "39df6256c94235487b228981ffe9d05713ae8e17bdfb9812de9cf4f2ae3891e8",
+      "5a3dc788afed655178a03d7de2d54bbc7cc76c243f08aed3a6039299b3f2a13e",
+      "ecd156e8882825469243754a914ed244db9f6bafa618b7696eb9e3a998576b22"
+    ],
+    "validation": [
+      "7b6332af66ef6af7df4103002878d9e2c93b8e48a7e44caff497b8f2378d82a2",
+      "1e187067e5b68e8f4aa8ca6608066084f802da67d5c236affb46e269ec948884"
+    ],
+    "review": [
+      "60794ea78d11d340bd95ce6325360e77ac1a287013fe9e7b6191e851bb88b130"
+    ],
+    "holdout": [
+      "d9e866a43128493e4482ab172d139dcdffc8c92c28befb4fbd7e89e70952161d"
+    ]
+  },
+  "original_threshold": 0.2527400062629979,
+  "candidate_threshold": 0.35661254582706303,
+  "validation_benign_percentile": 99.5,
+  "training_benign_medians": {
+    "flow_records": 1.0,
+    "packet_count": 1.0,
+    "byte_count": 76.0,
+    "destinations": 1.0,
+    "destination_ports": 1.0,
+    "packets_per_flow": 1.0,
+    "ip_bytes_per_packet": 52.0,
+    "no_port_share": 0.0,
+    "tcp_share": 1.0,
+    "udp_share": 0.0
+  },
+  "validation": {
+    "counts": {
+      "original": {
+        "tp": 1091,
+        "fp": 5,
+        "tn": 516,
+        "fn": 55
+      },
+      "candidate": {
+        "tp": 1091,
+        "fp": 2,
+        "tn": 519,
+        "fn": 55
+      }
+    },
+    "original_false_flags_by_protocol": {
+      "TCP": 2,
+      "UDP": 3
+    },
+    "original_false_flag_medians": {
+      "flow_records": 2,
+      "packet_count": 5,
+      "byte_count": 380,
+      "destinations": 1,
+      "destination_ports": 1,
+      "packets_per_flow": 2.5,
+      "ip_bytes_per_packet": 76.0,
+      "no_port_share": 0.0,
+      "tcp_share": 0.0,
+      "udp_share": 1.0
+    }
+  },
+  "friday_review": {
+    "counts": {
+      "original": {
+        "tp": 5,
+        "fp": 1039,
+        "tn": 183,
+        "fn": 0
+      },
+      "candidate": {
+        "tp": 5,
+        "fp": 1039,
+        "tn": 183,
+        "fn": 0
+      }
+    },
+    "original_false_flags_by_protocol": {
+      "TCP": 1021,
+      "mixed": 18
+    },
+    "original_false_flag_medians": {
+      "flow_records": 8,
+      "packet_count": 25,
+      "byte_count": 9713,
+      "destinations": 1,
+      "destination_ports": 2,
+      "packets_per_flow": 3.340909090909091,
+      "ip_bytes_per_packet": 417.10526315789474,
+      "no_port_share": 0.0,
+      "tcp_share": 1.0,
+      "udp_share": 0.0
+    }
+  },
+  "untouched_capture": {
+    "counts": {
+      "original": {
+        "tp": 1739,
+        "fp": 7,
+        "tn": 3011,
+        "fn": 4043
+      },
+      "candidate": {
+        "tp": 1739,
+        "fp": 6,
+        "tn": 3012,
+        "fn": 4043
+      }
+    },
+    "original_false_flags_by_protocol": {
+      "TCP": 6,
+      "UDP": 1
+    },
+    "original_false_flag_medians": {
+      "flow_records": 1,
+      "packet_count": 2,
+      "byte_count": 144,
+      "destinations": 1,
+      "destination_ports": 1,
+      "packets_per_flow": 2.0,
+      "ip_bytes_per_packet": 52.0,
+      "no_port_share": 0.0,
+      "tcp_share": 1.0,
+      "udp_share": 0.0
+    }
+  }
+}

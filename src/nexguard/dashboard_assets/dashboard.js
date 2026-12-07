@@ -120,6 +120,9 @@ async function alertDetail(height) {
   if (token !== inspection) return;
   const r = block.record,
     body = openDetail(r.title);
+  body.append(make("p", r.origin === "pcap_replay" ? "Historical capture replay" : "Collected telemetry"));
+  body.append(make("p", presentHost(r.subject) + " reached " + fmt(r.value) + " " + r.unit +
+    " during this window. The " + r.title + " rule triggers at " + fmt(r.threshold) + "."));
   fields(body, [
     ["Assessment", "Rule threshold crossed · analyst review"],
     ["Priority", r.severity],
@@ -141,10 +144,17 @@ async function alertDetail(height) {
   body.append(make("h2", "Evidence timeline"));
   let cursor = 0;
   function appendEvidence() {
-    for (const ref of r.evidence.slice(cursor, cursor + 50))
-      entry(body, short(ref.observed_at), ref.event_id, "Inspect event", () =>
-        eventDetail(ref.event_id),
-      );
+    for (const ref of r.evidence.slice(cursor, cursor + 50)) {
+      const item = block.evidence_details?.[ref.event_id];
+      const route = item?.source_ip && item.destination_ip
+        ? presentHost(item.source_ip) + " → " + presentHost(item.destination_ip)
+          + (item.destination_port == null ? "" : " · port " + item.destination_port)
+        : ref.event_id;
+      const reference = item?.audit_source
+        ? item.audit_source + " · " + item.audit_record
+        : item ? "Inspect event" : "Evidence unverified";
+      entry(body, short(ref.observed_at), route, reference, () => eventDetail(ref.event_id));
+    }
     cursor += 50;
     if (cursor < r.evidence.length) {
       const more = make("button", "More evidence");

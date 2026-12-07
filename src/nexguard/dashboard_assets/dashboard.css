@@ -410,3 +410,8 @@ progress {
 .health-strip div { display: grid; gap: 4px; }
 .health-strip small { font-size: .7rem; letter-spacing: .06em; color: #9aafbf; }
 .health-strip strong, .health-strip span { font-size: .9rem; }
+#detail-body .entry strong, #detail-body .entry em {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#detail-body .entry em { max-width: 32ch; }

@@ -264,6 +264,7 @@ def block_detail(conn, scope, height):
     expected = {ref["event_id"]: ref["sha256"] for ref in record["evidence"]}
 
     verified = 0
+    evidence_details = {}
     for batch in batched(expected, 500):
         for eid, payload in conn.execute(
             select(telemetry.c.event_id, telemetry.c.payload).where(
@@ -271,7 +272,12 @@ def block_detail(conn, scope, height):
                 telemetry.c.event_id.in_([UUID(key) for key in batch]),
             )
         ):
-            verified += digest(payload) == expected[str(eid)]
+            if digest(payload) == expected[str(eid)]:
+                verified += 1
+                data = payload["data"]
+                evidence_details[str(eid)] = {k: data[k] for k in (
+                    "source_ip", "destination_ip", "destination_port", "audit_source", "audit_record"
+                ) if k in data}
     return {
         "height": height,
         "record": record,
@@ -279,6 +285,7 @@ def block_detail(conn, scope, height):
         "block_hash": row["block_hash"],
         "link_valid": valid,
         "verified_events": verified,
+        "evidence_details": evidence_details,
     }
 
 

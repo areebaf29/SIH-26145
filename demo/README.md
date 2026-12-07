@@ -17,7 +17,27 @@ and six replies, totaling 794 IP bytes. The server demo produced one
 restricted-service finding and 14 timeline entries. The recording shows the
 browser flow without audio; enable sound in the interactive console.
 
-## Run on Kali or Linux
+## One-command local demo
+
+From a clean checkout on Linux (including Kali or WSL Linux), install `uv` and run:
+
+```sh
+./demo/start
+```
+
+The launcher downloads the pinned PostgreSQL binary package and LightGBM, starts a private temporary database on a Unix socket, runs migrations, imports the recorded peer capture, and prints the authenticated dashboard URL and generated credentials after a successful overview read. Ctrl+C stops the services and removes that run's data. If 8101 is occupied, the launcher selects an available port. Use `--port PORT` to require a specific port. Native Windows users can run this command inside WSL.
+
+## Offline replay benchmark
+
+```sh
+./demo/start benchmark
+```
+
+Default target rates are 20, 60 and 120 single-event HTTP posts per second. Override them with `--rates 20 60`. Each run gets a fresh scope. The benchmark sends ordinary synthetic traffic, the recorded 13-header capture, ten synthetic failed sign-ins delivered out of order across a five-minute boundary, and duplicate deliveries. It compares findings and their exact evidence IDs with the scenario labels, and paginates the full timeline to check missing, unexpected and duplicate receipts. A mismatch exits nonzero.
+
+JSON output includes achieved throughput, p95 HTTP ingestion and overview latency, and elapsed time from acknowledgement of the triggering input to the first dashboard API response showing its finding. The reader polls 50 ms after each response. Browser rendering and the normal three-second UI poll are outside this timing. Rates describe a short, single-producer run with one concurrent dashboard reader.
+
+## Use an existing PostgreSQL installation
 
 From this checkout, start PostgreSQL. Create a dedicated database once, as the
 local account that will launch the demo (the example matches a Kali root shell).

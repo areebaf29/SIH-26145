@@ -863,8 +863,13 @@ def test_signin_sources_window_boundary_and_notification(pg, sources, split, tmp
                                ("windows", windows_rows(io.BytesIO(xml.encode())))):
                 forward(rows, scope, name, "192.0.2.10", mid - timedelta(minutes=5),
                         mid + timedelta(minutes=5), Delivery(url + ENDPOINT, token))
+    from nexguard.monitoring import block_detail
     from nexguard.database import alert_blocks
     with pg[1].connect() as conn:
+        detail = block_detail(conn, scope, 1)
+        details = detail["evidence_details"].values()
+        assert len(details) == 10 and all(item["audit_record"] for item in details)
+        assert {item["audit_source"] for item in details} == {"linux_sshd_journal", "windows_security_4625"}
         alert, = conn.execute(select(alert_blocks.c.record).where(
             alert_blocks.c.source_id == scope["source_id"])).scalars()
     assert alert["title"] == "Possible brute force" and len(alert["evidence"]) == 10

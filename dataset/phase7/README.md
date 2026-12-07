@@ -104,3 +104,23 @@ CICIDS2017 it caught 6/6 attack windows and flagged 1,303/1,552 benign windows.
 These previously examined test slices support retrospective comparison. A
 promotion decision needs fresh independent captures. The LightGBM artifact is
 for offline evaluation.
+
+## Offline LightGBM threshold review
+
+The Friday review grouped the original 1,039 benign false flags into 1,021 TCP-only and 18 mixed-protocol host windows. In those false flags the median window held 25 packets and 9,713 IP bytes. Benign training medians were one packet and 76 bytes. These descriptive differences identify a mismatch worth investigating; they do not establish which features caused an individual score.
+
+We froze a candidate cutoff at the nearest-rank 99.5th percentile of benign validation scores using IoT-23 21-1 and 34-1. Training summaries were used only for descriptive medians. The candidate reduced validation false flags from five to two with 55 misses at both thresholds. On Friday, both thresholds caught all five attack windows and flagged the same 1,039 benign windows.
+
+After fixing the candidate, we scored the previously unused IoT-23 1-1 capture against its publisher labels. Of 5,782 attack-labeled windows both thresholds caught 1,739 and missed 4,043. The candidate reduced false flags from seven to six out of 3,018 benign windows. The label join excluded 16,861 unresolved windows. The capture comes from the IoT-23 lab and predates the training scenarios. This is a capture-disjoint holdout, not a later deployment trial. Keep the existing shadow configuration.
+
+[Full comparison and input hashes](threshold-review.json) · [CTU capture and labels](https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-1-1/)
+
+Reproduce with the labeled feature files using the same preparation procedure above. The held-out PCAP SHA-256 was `8ebcd17af4e2d20b1cf7ad564760756f457a80b791a0757a2b1a624b2724969c`; its label file SHA-256 was `803577ecc31cd67293feffa04cd0f4e26866f5fd1ed4b79eba48229b22ed9546`.
+
+```sh
+uv run --locked --with lightgbm==4.6.0 python dataset/phase7/review_lightgbm.py \
+  --model dataset/phase7/lightgbm-model.json \
+  --train 3-1.features.jsonl 8-1.features.jsonl 20-1.features.jsonl \
+  --validation 21-1.features.jsonl 34-1.features.jsonl \
+  --review friday.features.jsonl --holdout 1-1.features.jsonl
+```

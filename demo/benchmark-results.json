@@ -1,0 +1,158 @@
+[
+  {
+    "target_posts_per_second": 20,
+    "achieved_posts_per_second": 20.16,
+    "posts": 106,
+    "distinct_expected": 83,
+    "distinct_observed": 83,
+    "missing": 0,
+    "unexpected": 0,
+    "duplicates": 0,
+    "ingestion_p95_ms": 15.48,
+    "overview_p95_ms": 15.18,
+    "overview_reads": 88,
+    "cases": [
+      {
+        "scenario": "ordinary",
+        "expected_total": 0,
+        "actual_total": 0,
+        "passed": true
+      },
+      {
+        "scenario": "recorded service access",
+        "expected_total": 1,
+        "actual_total": 1,
+        "passed": true
+      },
+      {
+        "scenario": "late boundary crossing",
+        "expected_total": 2,
+        "actual_total": 2,
+        "passed": true
+      },
+      {
+        "scenario": "duplicate deliveries",
+        "expected_total": 2,
+        "actual_total": 2,
+        "passed": true
+      }
+    ],
+    "alerts": [
+      {
+        "rule": "Possible brute force",
+        "evidence_matches": true,
+        "ack_to_visible_ms": 29.397637001238763
+      },
+      {
+        "rule": "Restricted service access",
+        "evidence_matches": true,
+        "ack_to_visible_ms": 32.44547299982514
+      }
+    ],
+    "passed": true
+  },
+  {
+    "target_posts_per_second": 60,
+    "achieved_posts_per_second": 60.37,
+    "posts": 106,
+    "distinct_expected": 83,
+    "distinct_observed": 83,
+    "missing": 0,
+    "unexpected": 0,
+    "duplicates": 0,
+    "ingestion_p95_ms": 15.59,
+    "overview_p95_ms": 13.16,
+    "overview_reads": 30,
+    "cases": [
+      {
+        "scenario": "ordinary",
+        "expected_total": 0,
+        "actual_total": 0,
+        "passed": true
+      },
+      {
+        "scenario": "recorded service access",
+        "expected_total": 1,
+        "actual_total": 1,
+        "passed": true
+      },
+      {
+        "scenario": "late boundary crossing",
+        "expected_total": 2,
+        "actual_total": 2,
+        "passed": true
+      },
+      {
+        "scenario": "duplicate deliveries",
+        "expected_total": 2,
+        "actual_total": 2,
+        "passed": true
+      }
+    ],
+    "alerts": [
+      {
+        "rule": "Possible brute force",
+        "evidence_matches": true,
+        "ack_to_visible_ms": 8.556136999686714
+      },
+      {
+        "rule": "Restricted service access",
+        "evidence_matches": true,
+        "ack_to_visible_ms": 62.872233997040894
+      }
+    ],
+    "passed": true
+  },
+  {
+    "target_posts_per_second": 120,
+    "achieved_posts_per_second": 101.47,
+    "posts": 106,
+    "distinct_expected": 83,
+    "distinct_observed": 83,
+    "missing": 0,
+    "unexpected": 0,
+    "duplicates": 0,
+    "ingestion_p95_ms": 34.89,
+    "overview_p95_ms": 49.8,
+    "overview_reads": 14,
+    "cases": [
+      {
+        "scenario": "ordinary",
+        "expected_total": 0,
+        "actual_total": 0,
+        "passed": true
+      },
+      {
+        "scenario": "recorded service access",
+        "expected_total": 1,
+        "actual_total": 1,
+        "passed": true
+      },
+      {
+        "scenario": "late boundary crossing",
+        "expected_total": 2,
+        "actual_total": 2,
+        "passed": true
+      },
+      {
+        "scenario": "duplicate deliveries",
+        "expected_total": 2,
+        "actual_total": 2,
+        "passed": true
+      }
+    ],
+    "alerts": [
+      {
+        "rule": "Possible brute force",
+        "evidence_matches": true,
+        "ack_to_visible_ms": 55.982769998081494
+      },
+      {
+        "rule": "Restricted service access",
+        "evidence_matches": true,
+        "ack_to_visible_ms": 65.3636130009545
+      }
+    ],
+    "passed": true
+  }
+]

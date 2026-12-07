@@ -58,3 +58,9 @@ jobs:
       - run: uv run --locked --extra agent pytest tests/integration/test_ingestion_postgres.py
         env:
           NEXGUARD_TEST_DATABASE_URL: postgresql+psycopg://nexguard@127.0.0.1:${{ job.services.postgres.ports[5432] }}/nexguard_test
+      - name: Check labeled offline replays under dashboard reads
+        run: |
+          uv run --locked alembic upgrade head
+          uv run --locked python demo/benchmark.py --rates 60
+        env:
+          NEXGUARD_DATABASE_URL: postgresql+psycopg://nexguard@127.0.0.1:${{ job.services.postgres.ports[5432] }}/nexguard_test

@@ -21,7 +21,8 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from datetime import datetime, timedelta
 from uuid import uuid4
-from urllib.request import urlopen
+from base64 import b64encode
+from urllib.request import Request, urlopen
 
 from sqlalchemy.engine import make_url
 
@@ -131,6 +132,8 @@ def main():
                     break
             except OSError:
                 time.sleep(0.1)
+        else:
+            raise RuntimeError("Receiver did not become ready")
         flags = [
             arg for k, v in scope.items() for arg in ("--" + k.replace("_", "-"), v)
         ]
@@ -235,8 +238,22 @@ def main():
             "--port",
             str(args.port),
         )
+        url = f"http://{args.host}:{args.port}"
+        auth = b64encode(("demo:" + settings["viewer"]).encode()).decode()
+        for _ in range(100):
+            if dashboard.poll() is not None:
+                raise RuntimeError(f"Dashboard could not start on port {args.port}")
+            try:
+                with urlopen(Request(url + "/api/overview", headers={"Authorization": "Basic " + auth}), timeout=2) as response:
+                    if json.load(response)["telemetry"]["status"] == "available":
+                        break
+            except OSError:
+                pass
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("Dashboard did not return the imported telemetry")
         print(
-            f"Dashboard user: demo\nDashboard password: {settings['viewer']}",
+            f"Open {url}\nDashboard user: demo\nDashboard password: {settings['viewer']}",
             flush=True,
         )
         while dashboard.poll() is None:

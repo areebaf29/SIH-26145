@@ -1,0 +1,8 @@
+#!/usr/bin/env sh
+set -eu
+cd "$(dirname "$0")/.."
+if ! command -v uv >/dev/null 2>&1; then
+    echo "Install uv, then run ./demo/start again." >&2
+    exit 1
+fi
+exec uv run --locked --with pgserver==0.1.4 --with lightgbm==4.6.0 python demo/local.py "$@"
