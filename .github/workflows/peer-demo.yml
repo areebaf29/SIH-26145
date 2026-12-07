@@ -42,8 +42,11 @@ jobs:
       - name: Capture the local guest session
         shell: pwsh
         run: |
-          choco install qemu -y --no-progress
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-qemu"
           if ($LASTEXITCODE -ne 0) { throw "QEMU installation failed" }
+          $env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
+          qemu-system-x86_64 --version
+          if ($LASTEXITCODE -ne 0) { throw "QEMU failed startup" }
           uv run --locked python demo/windows_peer.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

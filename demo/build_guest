@@ -27,6 +27,7 @@ cat > init <<'INIT'
 /bin/busybox --install -s /bin
 export PATH=/bin
 mount -t devtmpfs dev /dev
+exec </dev/console >/dev/console 2>&1
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 for f in /modules/*.ko; do [ ! -f "$f" ] || insmod "$f"; done

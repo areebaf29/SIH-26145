@@ -1,6 +1,6 @@
 """Record one benign Windows TCP connection to a disposable local Linux guest."""
 import json
-import os
+import shutil
 import socket
 import subprocess
 import time
@@ -9,18 +9,20 @@ from nexguard.sensor.frames import read_flow, read_pcap
 
 
 def main():
-    qemu = Path(os.environ["ProgramFiles"]) / "qemu/qemu-system-x86_64.exe"
-    with subprocess.Popen([str(qemu), "-accel", "tcg", "-cpu", "max", "-m", "768",
-                           "-kernel","lab-kernel","-initrd","lab-init.gz","-append","console=ttyS0 net.ifnames=0 rdinit=/init",
+    qemu = shutil.which("qemu-system-x86_64")
+    if not qemu:
+        raise RuntimeError("QEMU missing from PATH")
+    with Path("guest.log").open("wb") as log, subprocess.Popen([str(qemu), "-accel", "tcg", "-cpu", "max", "-m", "768",
+                           "-kernel",str(Path("lab-kernel").resolve()),"-initrd",str(Path("lab-init.gz").resolve()),"-append","console=ttyS0 net.ifnames=0 rdinit=/init",
                            "-netdev", "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:2280-:80",
                            "-device", "e1000,netdev=n0",
                            "-object", "filter-dump,id=f0,netdev=n0,file=guest.pcap",
-                           "-display", "none", "-serial", "file:guest.log"]) as guest:
+                           "-display", "none", "-serial", "stdio","-monitor","tcp:127.0.0.1:4444,server,nowait"], stdin=subprocess.DEVNULL, stdout=log, stderr=log) as guest:
         try:
             deadline = time.monotonic() + 360
             while time.monotonic() < deadline:
                 if guest.poll() is not None:
-                    raise RuntimeError("Guest exited")
+                    raise RuntimeError("Guest exited: " + Path("guest.log").read_text(errors="replace")[-2000:])
                 serial = Path("guest.log")
                 if serial.exists() and b"NX_HTTP_READY" in serial.read_bytes():
                     break
@@ -33,8 +35,14 @@ def main():
                 assert b"NexGuard Linux lab response" in response
             time.sleep(2)
         finally:
-            guest.terminate()
-            guest.wait(timeout=30)
+            if guest.poll() is None:
+                try:
+                    with socket.create_connection(("127.0.0.1",4444),timeout=3) as monitor:
+                        monitor.sendall(b"quit\n")
+                    guest.wait(timeout=8)
+                except (OSError, subprocess.TimeoutExpired):
+                    guest.terminate()
+                    guest.wait(timeout=15)
     records = []
     with Path("guest.pcap").open("rb") as stream:
         for frame in read_pcap(stream):
